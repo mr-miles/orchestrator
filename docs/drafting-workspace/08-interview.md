@@ -25,7 +25,7 @@ drafting component, are unique, and are never reused (QI6).
     "answer": {"value": "ops_lead"},       // same shape as an answer value: value | values | text | fields
     "why": "You mentioned they own the close checklist."
   },
-  "depends_on": ["Q-9"],                   // questions that must be settled first
+  "depends_on": ["Q-9"],                   // optional context: the answers this follows from (T3)
   "sections": [                            // sections this question informs (Q14)
     {"doc": "intent", "section": "who", "incorporated": false}   // true once the answer is worked in (Q29)
   ],
@@ -44,20 +44,20 @@ drafting component, are unique, and are never reused (QI6).
 
 The exact JSON Schema is `examples/schemas/interview.json`.
 
-**Waiting** is derived, not stored: an open question whose `depends_on` contains a question that
-is not settled or out of scope. Validity rules (valid level): ids unique, `depends_on` refers to
+`depends_on` is **optional context** (T3): the earlier questions this one follows from. The card shows
+it ("Follows from your answer to Q-4"). The agent asks a question only once its prerequisites are
+settled, so no question waits. Validity rules (valid level): ids unique, `depends_on` refers to
 existing questions, no dependency cycles, the recommendation fits the kind and options, and the
 `answer` shape fits the kind. Only users write `answer` and `not_sure`; only the agent writes the
 rest (07).
 
 ## Layout and answering (Q19, Q20, Q15)
 
-The Interview shows three groups, with no round numbers:
+The Interview shows two groups, with no round numbers (T3: there is no "Waiting on" group):
 
 | Group | Contains | User can |
 |-------|----------|----------|
-| **Open now** | open questions with nothing to wait for | answer, Agree, Not sure |
-| **Waiting on** | open questions with unsettled dependencies, greyed, each saying what it waits for | read only |
+| **Open now** | open questions | answer, Agree, Not sure |
 | **Settled** | settled, out-of-scope and withdrawn questions, newest first, with the answer | Change answer (reopens it) |
 
 - A recommendation, when there is one, is **pre-selected**, but it doesn't count as an answer until
@@ -182,7 +182,7 @@ The agent loads two skills (03 § 2). Their benchmark for depth and concreteness
 | a round, numbered | one `questions_ask` call with the whole frontier, at most about 5 questions; ids `Q-n` assigned |
 | ➡️ recommended answer | `recommendation {answer, why}`, only when grounded in what the person said (T2); pre-selected; counts only on **Agree** (Q20) |
 | wait for answers | end the turn; answers wake the agent (Q21, Q36) |
-| a dependent question goes in a later round | not asked yet, or asked with `depends_on` so it shows under **Waiting on** |
+| a dependent question goes in a later round | not asked until its prerequisites are settled; `depends_on` names them as context on the card (T3) |
 | facts via a sub-agent | the agent reads the repository, earlier stages and notes itself, or starts a sub-agent (Task); findings go in `notes`; no web access in v1 (Q41) |
 | done when the frontier is empty, and the user confirms | the play-back `confirm` question; Finalise waits for it |
 

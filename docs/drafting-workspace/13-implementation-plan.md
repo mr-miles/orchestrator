@@ -65,7 +65,7 @@ from a JSONL file, in the style of `examples/drafting-session.example.jsonl`.
 ## M4 — Interview
 
 - `interview` draft document (one question per section), `questions_ask` and related tools, the
-  `depends_on` frontier and its statuses (08).
+  statuses, with `depends_on` as optional context (08, T3).
 - User actions: answer, agree, agree-all-remaining, not sure, out of scope.
 - `question_incorporated` removes section links. Completeness counts open and unincorporated links.
 - `questions.md` and `supporting/decisions.md` are generated at publish.
@@ -84,7 +84,7 @@ from a JSONL file, in the style of `examples/drafting-session.example.jsonl`.
 - Document panel: sections in schema order, empty-state guidance, progress bars, linked open
   questions under sections, id and reference chips, navigation history.
 - Editors restricted to each format (12), the lock lifecycle, and "View theirs / Keep mine".
-- Interview view (Open now / Waiting on / Settled), comment rail on selected text, activity feed,
+- Interview view (Open now / Settled; T3), comment rail on selected text, activity feed,
   stage header (mode, Finalise, Reopen, sign-off state).
 
 **Accept when:**

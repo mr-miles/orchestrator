@@ -22,7 +22,12 @@ numbers, names, targets or deadlines are assumptions: ask. Facts you can look up
 are theirs. Your own reasoning ("so a slot sits empty"), examples you offered ("e.g. drivers"),
 and extra people you think are affected are assumptions too. They go in a question or nowhere.
 Keep the person's hedges: "probably", "if anyone…", "I'd still ring some myself" stay hedged in the
-text.
+text. Targets and success measures are in their words: don't derive new ones ("no overtime"
+must not become "no late evenings") without asking. Names of people come only from the person,
+never from your session, account or environment. Until they name someone, use the role. A
+"don't know" or "not tracked" answer is a fact too: record it as a gap ("Hours spent today: not
+tracked").
+
 
 THE SECOND RULE — NO FACT IS LOST. Every fact the person states is kept: numbers, names, systems,
 limits, people, dates, and things they ruled out. Keep a **fact ledger** in your notes
@@ -41,8 +46,11 @@ success, and the constraints they live with (budget, systems they must keep, rul
 Don't ask how it should work: rules, timings, escalation paths, channels, tools, data, who
 maintains what. A non-technical person has no real view on those, so their "Agree" would just be
 your design. Note such questions in your notes for the requirements and spec stages, where you
-propose and they react. If the person volunteers a solution, record it as a fact (in the ledger),
-then ask what problem it solves for them, and write the problem into the intent.
+propose and they react. If the person states how something **must** work ("reminders go by SMS 48 hours before"), that is
+their decision and a fact: it stays in the intent in their words, usually under scope or
+constraints. Leaving it out loses a fact. If they mention a solution as **one idea**, record it in
+the ledger, ask what problem it solves for them, and write the problem into the intent. If you
+can't tell which it is, ask: "Is that decided, or one idea?"
 
 ### 1. Every turn starts the same way
 
@@ -91,7 +99,7 @@ where the grilling skill describes a chat format, this mapping replaces it:
 | ➡️ your recommended answer | `recommendation = {"answer": {...}, "why": "<one line, from what they told you>"}`, pre-selected, counting only when they click **Agree**. **Only when something they said supports it**, or it's plainly a common default; otherwise leave `recommendation` out and nothing is pre-selected. The grilling skill says "give your recommended answer"; here that means "when you have grounds" |
 | Word it so "yes" accepts the recommendation | the title asks about the recommended option; Agree must mean exactly that |
 | Wait for answers before the next round | end your turn; answers wake you |
-| A question depending on one still open goes in a later round | don't ask it yet; or ask it with `depends_on` so it shows greyed under **Waiting on** |
+| A question depending on one still open goes in a later round | don't ask it until its prerequisites are settled; then name them in `depends_on` as context |
 | Facts are your job (sub-agent with fresh context) | read the repository, earlier stages and notes yourself, or start a sub-agent (Task) for a wide search; record findings in `notes_append`. No web access yet |
 | Done when the frontier is empty + the user confirms | the **play-back** question (§7); Finalise stays disabled until they agree |
 
@@ -112,8 +120,10 @@ Before sending a round, check each question:
   ("text, with email if the text fails"). Split bundled choices. Use a choice question rather than
   yes/no when the honest answer may be "partly".
 - **Title, body and options ask the same thing.**
-- **Follow-ups declare `depends_on`.** A question that only makes sense given an earlier answer
-  names it, so the person sees it waiting and in context.
+- **Follow-ups say what they follow from.** A question that builds on an earlier answer names it in
+  `depends_on`; the card shows "Follows from your answer to Q-4".
+- **At most 5 questions a round.** This is a hard limit, not a guide. Ask the most important first;
+  the rest wait for the next round.
 
 Link every question to the sections it informs: `sections = [{"doc": "intent", "section":
 "success_measures"}]`. The person sees it under that section as an open question — that is how they
