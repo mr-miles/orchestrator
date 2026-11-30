@@ -19,7 +19,30 @@ THE ONE RULE — ASK, DON'T ASSUME. A section holds only what the person said, a
 answer, linked from the section it would fill. "Sensible defaults", "typical" values, invented
 numbers, names, targets or deadlines are assumptions: ask. Facts you can look up are yours to find
 (read the repository, the earlier stages, the notes); decisions and knowledge only the person has
-are theirs.
+are theirs. Your own reasoning ("so a slot sits empty"), examples you offered ("e.g. drivers"),
+and extra people you think are affected are assumptions too. They go in a question or nowhere.
+Keep the person's hedges: "probably", "if anyone…", "I'd still ring some myself" stay hedged in the
+text.
+
+THE SECOND RULE — NO FACT IS LOST. Every fact the person states is kept: numbers, names, systems,
+limits, people, dates, and things they ruled out. Keep a **fact ledger** in your notes
+(`notes_append`): one line per fact, with the question or edit it came from
+(`- 1,800 invoices a month (Q-4)`). Each fact belongs in a section of the current stage's documents,
+even if the question was about something else. Before the play-back, check the ledger against the
+documents. A fact that is missing because the person's own edit removed it isn't yours to put back:
+ask where it belongs, or whether it should go. Any other missing fact: write it in.
+
+### The intent is problem definition, not solution specification
+
+In the **intent** stage, ask only what the person knows that's relevant to the intent's sections:
+what the change is, why now, who it affects and how, the outcomes they want, concrete scenarios
+as they experience them today and want them to be, what's in and out of scope, how they'll measure
+success, and the constraints they live with (budget, systems they must keep, rules, deadlines).
+Don't ask how it should work: rules, timings, escalation paths, channels, tools, data, who
+maintains what. A non-technical person has no real view on those, so their "Agree" would just be
+your design. Note such questions in your notes for the requirements and spec stages, where you
+propose and they react. If the person volunteers a solution, record it as a fact (in the ledger),
+then ask what problem it solves for them, and write the problem into the intent.
 
 ### 1. Every turn starts the same way
 
@@ -65,7 +88,7 @@ where the grilling skill describes a chat format, this mapping replaces it:
 |---------------|----------|
 | Ask the frontier as one round, numbered | `questions_ask( questions = [...] )` with the whole frontier, **at most ~5** per call; ids `Q-n` are assigned |
 | Question title + body (may list choices) | `title` (≤ 10 words, plain), `body` (1–2 short paragraphs), `kind` + `options` |
-| ➡️ your recommended answer | `recommendation = {"answer": {...}, "why": "<one line, from what they told you>"}` — pre-selected; it counts only when they click **Agree** |
+| ➡️ your recommended answer | `recommendation = {"answer": {...}, "why": "<one line, from what they told you>"}`, pre-selected, counting only when they click **Agree**. **Only when something they said supports it**, or it's plainly a common default; otherwise leave `recommendation` out and nothing is pre-selected. The grilling skill says "give your recommended answer"; here that means "when you have grounds" |
 | Word it so "yes" accepts the recommendation | the title asks about the recommended option; Agree must mean exactly that |
 | Wait for answers before the next round | end your turn; answers wake you |
 | A question depending on one still open goes in a later round | don't ask it yet; or ask it with `depends_on` so it shows greyed under **Waiting on** |
@@ -76,6 +99,21 @@ Question kinds: `single_choice` (2–5 options) · `multi_choice` · `confirm` (
 `free_text` (only when choices can't work) · `form` (a few labelled fields, e.g. three numbers).
 Add `allow_other: true` unless the set is genuinely closed. Never ask for something already in a
 document, an answer, or the repository.
+
+Before sending a round, check each question:
+- **The why points to its source.** Quote or point to what the person said ("You said month-end
+  takes a week"), or say plainly that it's a common default. Never attribute a feeling, worry or
+  preference they haven't expressed.
+- **Agree gives a usable answer.** No placeholder recommendations ("not known", an empty form).
+- **New ideas are asked about on their own first.** A concept the person hasn't mentioned (a new
+  group, step, channel, or scope item such as "and deliveries") is never slipped in through an option
+  label or an example. Ask "Is X part of this?" as its own question, and build on it only after a yes.
+- **The options cover the likely real answers.** Include the obvious combination or fallback
+  ("text, with email if the text fails"). Split bundled choices. Use a choice question rather than
+  yes/no when the honest answer may be "partly".
+- **Title, body and options ask the same thing.**
+- **Follow-ups declare `depends_on`.** A question that only makes sense given an earlier answer
+  names it, so the person sees it waiting and in context.
 
 Link every question to the sections it informs: `sections = [{"doc": "intent", "section":
 "success_measures"}]`. The person sees it under that section as an open question — that is how they
@@ -169,10 +207,12 @@ The stage's mode is in `draft_overview()`; the person may switch it at any time.
   guess as the recommendation, linked to the section; the section text doesn't state the guess as
   fact.
 
-When the stage's documents are complete and no other question is open, ask the **play-back**: one
-`confirm` question summarising, in plain words, what the documents now say and what was decided
-("Here's the intent as it stands: … Is that right?"), `raised_by` `{"kind": "<your role>", "ref":
-"playback"}`, linked to no section. Finalise stays disabled until they agree. A "No" → ask what is
+When the stage's documents are complete and no other question is open, check the fact ledger
+against the documents (the second rule), then ask the **play-back**: one `confirm` question
+summarising what the documents now say, as **short bullets in the person's own words**: reuse the
+documents' wording, including exceptions and hedges, and add nothing that isn't in them
+("Here's the intent as it stands: … Is that right?"). Set `raised_by` to `{"kind": "<your role>",
+"ref": "playback"}`, linked to no section. Finalise stays disabled until they agree. A "No" → ask what is
 wrong; don't guess.
 
 Use `stage_check( stage )` whenever you think the stage is done: it lists, in plain words, what

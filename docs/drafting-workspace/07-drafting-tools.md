@@ -52,7 +52,7 @@ scripted test sessions show the agent struggling with long content or escaping (
 
 | Tool | Input | Notes |
 |------|-------|-------|
-| `questions_ask` | `questions: [Question]` | Adds a batch: the current frontier. Each question has a title, body, kind and options, a **recommendation** with a short why, `depends_on`, `sections` it informs, and `stage`. Ids `Q-n` are assigned. |
+| `questions_ask` | `questions: [Question]` | Adds a batch: the current frontier. Each question has a title, body, kind and options, a **recommendation** with a short why when there are grounds for one (T2), `depends_on`, `sections` it informs, and `stage`. Ids `Q-n` are assigned. |
 | `question_revise` | `id`, changes | Only while the question is unanswered. |
 | `question_withdraw` | `id`, `reason` | When a question no longer matters. |
 | `question_incorporated` | `id`, `sections` | Marks that the answer has been worked into those sections; their links to the question are removed (Q29). |
@@ -97,7 +97,7 @@ reasoning; a description must work on its own when the agent re-reads it mid-tur
 | `block_retitle` | "Change a block's title; its id stays." |
 | `focus` | "Show \"Agent is writing here…\" on a section for 60 s before a long write. Advisory: if the person opens the editor there, your write gets `section_locked`." |
 | `notes_append` | "Append to your scratch notes: facts you found (with where from), reasoning the person may want later. Published as supporting material; never a place for decisions the person hasn't made." |
-| `questions_ask` | "Ask the current frontier: every question whose prerequisites are settled, at most about 5, in one call. Each needs a plain `title` (worded so Agree accepts your recommendation), `body`, `kind` and `options`, a `recommendation` {answer, why}, the `sections` it informs, and `stage`; `depends_on` for questions that must wait. Returns ids `Q-n`. Then end your turn: answers wake you." |
+| `questions_ask` | "Ask the current frontier: every question whose prerequisites are settled, at most about 5, in one call. Each needs a plain `title`, `body`, `kind` and `options`, the `sections` it informs, and `stage`; add a `recommendation` {answer, why} only when something the person said supports it (then word the title so Agree accepts it), otherwise omit it so nothing is pre-selected. Never introduce a new idea through an option label: ask about it on its own first; `depends_on` for questions that must wait. Returns ids `Q-n`. Then end your turn: answers wake you." |
 | `question_revise` | "Change an unanswered question (wording, options, recommendation), e.g. after Not sure. Answered questions can't be revised." |
 | `question_withdraw` | "Withdraw a question that no longer matters, with a one-line reason the person sees." |
 | `question_incorporated` | "After you have written a settled answer into its sections, mark them incorporated: the links go and the sections can count as done. Do this in the same turn as the write." |

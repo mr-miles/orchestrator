@@ -16,7 +16,10 @@ intent.md ──(O-, S-, IN- ids)──▶ requirements.md (REQ-n · From) ─�
 
 ## Intent (`tickets/intent/intent.md`, schema `intent`)
 
-A structured version of the change description (Q46, QI2).
+A structured version of the change description (Q46, QI2). It is **problem definition, not solution
+specification** (T1): it records what the person knows (the problem, who it affects, outcomes,
+scenarios, scope, success and constraints) and every fact they state. How the change should work
+is settled in the requirements and spec stages.
 
 | Section | Key | Required | Format | Ids / refs | Guidance (abridged) |
 |---------|-----|----------|--------|-----------|---------------------|
