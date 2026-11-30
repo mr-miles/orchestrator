@@ -1,0 +1,334 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The Interview: the design tree of questions for one change (08, Q37). Published per stage as supporting/interview.json. 'waiting' is derived from depends_on and is not stored.",
+  "type": "object",
+  "required": [
+    "change_id",
+    "questions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "change_id": {
+      "type": "string"
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/question"
+      }
+    }
+  },
+  "$defs": {
+    "option": {
+      "type": "object",
+      "required": [
+        "value",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": [
+        "key",
+        "label",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "text",
+            "long_text",
+            "number",
+            "choice"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/option"
+          }
+        },
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "answerValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "object"
+        },
+        "other_text": {
+          "type": "string"
+        }
+      }
+    },
+    "sectionRef": {
+      "type": "object",
+      "required": [
+        "doc",
+        "section"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {
+          "type": "string"
+        },
+        "section": {
+          "type": "string"
+        },
+        "incorporated": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "question": {
+      "type": "object",
+      "required": [
+        "id",
+        "stage",
+        "title",
+        "body",
+        "kind",
+        "recommendation",
+        "status",
+        "raised_by",
+        "asked_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^Q-[1-9][0-9]*$"
+        },
+        "stage": {
+          "enum": [
+            "intent",
+            "requirements",
+            "spec"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "single_choice",
+            "multi_choice",
+            "confirm",
+            "free_text",
+            "form"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "$ref": "#/$defs/option"
+          }
+        },
+        "allow_other": {
+          "type": "boolean"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "recommendation": {
+          "type": "object",
+          "required": [
+            "answer",
+            "why"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/answerValue"
+            },
+            "why": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^Q-[1-9][0-9]*$"
+          },
+          "uniqueItems": true
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sectionRef"
+          }
+        },
+        "status": {
+          "enum": [
+            "open",
+            "settled",
+            "out_of_scope",
+            "withdrawn"
+          ]
+        },
+        "not_sure": {
+          "type": "boolean"
+        },
+        "answer": {
+          "type": "object",
+          "required": [
+            "value",
+            "agreed_with_recommendation",
+            "by",
+            "at"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/answerValue"
+            },
+            "agreed_with_recommendation": {
+              "type": "boolean"
+            },
+            "by": {
+              "type": "string"
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "note": {
+          "type": "string"
+        },
+        "raised_by": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "explorer",
+                "intake",
+                "planner",
+                "critic",
+                "comment",
+                "publish",
+                "signoff"
+              ]
+            },
+            "ref": {
+              "type": "string"
+            }
+          },
+          "description": "Who raised it. ref: the thread id (comment), the gate id (signoff: H-0, H-1, H-E1), or \"playback\"."
+        },
+        "asked_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "settled_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "settled"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "answer",
+              "settled_at"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "single_choice",
+                  "multi_choice"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "options"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "form"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "fields"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

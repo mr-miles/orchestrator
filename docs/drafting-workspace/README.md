@@ -1,0 +1,47 @@
+# Drafting workspace for Legion — spec
+
+A drafting workspace **inside the Legion orchestrator** (`github.com/mr-miles/orchestrator`). A
+non-technical user and a Claude Code agent take an idea from a one-line goal to an **intent**,
+**requirements** and **spec/delta specs**. The agent interviews the user (grilling) and asks
+rather than assumes; the documents render and fill in as they go. Every document follows one
+schema, which is validated on every write, drafts included. Finalise publishes into Legion's
+document store, and Legion's workflow continues from there.
+
+This bundle is for the engineer or agent implementing it. It covers the explore/spec/design part
+of Legion; delivery (build) is unchanged.
+
+| # | File | What it settles |
+|---|------|-----------------|
+| 00 | `00-decision-log.md` | Every decision from the grilling session, with its id |
+| 01 | `01-product-brief.md` | Who it's for, the experience, principles, scope |
+| 02 | `02-architecture.md` | The drafting component in the controller, responsibilities, flows |
+| 03 | `03-legion-integration.md` | Every change to Legion: intent stage, H-0, roles, drafting turns, publish |
+| 04 | `04-schema-format.md` | Extended markdown rule format: sections, ids, references, repeats, valid vs complete |
+| 05 | `05-document-schemas.md` | Intent, requirements, delta spec, interview and supporting documents |
+| 06 | `06-draft-model.md` | Stages, documents, sections, locks, guards, progress, publishing |
+| 07 | `07-drafting-tools.md` | The agent's `/drafting/mcp` tools and errors |
+| 08 | `08-interview.md` | Questions, answers, waking, comments, and the agent skills (grilling + drafting-protocol) |
+| 09 | `09-ui-spec.md` | The UI in Legion's shell |
+| 10 | `10-activity-and-history.md` | Change log, highlights, undo, the published activity history |
+| 11 | `11-browser-api.md` | REST and SSE for the browser |
+| 12 | `12-tech-choices.md` | Libraries, and what not to use |
+| 13 | `13-implementation-plan.md` | Milestones with acceptance criteria |
+| 14 | `14-open-items.md` | Facts to confirm in Legion's code; later versions |
+| — | `examples/` | Rule files (`schemas/`), a worked intent, requirements, delta spec, interview, and a drafting session transcript |
+| — | `skills/` | Agent skills to install in Legion's `assets/skills/`: `drafting-protocol.md` (ours) and `grilling.md` (upstream, verbatim, MIT) |
+| — | `reference/claude-docs-editing-guide.md` | Claude Docs' own editing guide, kept verbatim as the benchmark for an acceptable output (see `reference/README.md`) |
+
+## Decisions at a glance
+
+1. **Inside Legion.** A separate component in the controller process, written in Python, with
+   its own tables and tools. The UI uses Legion's shell: a Drafts entry in the left-hand menu and
+   a Drafts tab per change.
+2. **Three stages.** Goal → intent (signed H-0 by the user) → requirements (H-1) → spec/delta
+   specs (critique, H-E1). Each stage is explore or draft-first.
+3. **Drafts are separate from the published record.** Drafts have section locks, rich editing
+   and history. Finalise publishes a new version into Legion's document store.
+4. **One schema per document type, everywhere.** Valid on every write; complete to publish.
+5. **Legion owns turns.** User answers and comments wake the agent with a resumed session turn
+   that isn't an attempt. The agent posts everything the user sees through drafting tools.
+6. **Ask, don't assume.** Gaps become Interview questions with recommendations that need an
+   explicit Agree.
