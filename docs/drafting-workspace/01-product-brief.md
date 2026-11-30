@@ -12,7 +12,8 @@ The user starts a change in Legion by describing their idea in a sentence or two
 workspace** opens in the change's Drafts tab. They work through three stages with an agent:
 
 1. **Intent**: a structured version of their description (what, why, who, outcomes,
-   scenarios, scope, success measures).
+   scenarios, scope, success measures). This is problem definition, not solution design: the
+   agent asks only what the person knows, and keeps every fact they state.
 2. **Requirements**: numbered requirements, each tracing back to the intent.
 3. **Spec**: an overview plus one delta spec per requirement, with acceptance criteria tracing
    back to the intent's scenarios.

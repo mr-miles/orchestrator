@@ -96,3 +96,10 @@ the answer records their version.
 |---|----------|
 | D1 | Reopen is allowed only until delivery starts. After that, a change of intent is a new change. |
 | D2 | `plan-format` names contracts but fixes no format. Every delta spec gets a required **Contracts** section in a new `technical` format (markdown with code blocks, tables and `###` headings), written by the agent and commentable by the user. `spec.md` sections follow the `architect-planner` soul: Overview, Contracts (shared), File placement, Data and control flow, Compatibility, Failure modes. |
+
+## From the first interview test (1 Dec 2026)
+
+| # | Decision |
+|---|----------|
+| T1 | The intent stage is **problem definition, not solution specification**. The agent asks only what the person knows that's relevant to the intent's sections. Solution-design questions go to the requirements and spec stages. **No fact the person states is lost**: a fact ledger is checked before the play-back. |
+| T2 | A question has a pre-selected recommendation **only when something the person said supports it**, or when it is stated plainly as a common default. Otherwise nothing is pre-selected; this amends Q20. A new idea the agent wants to raise is asked about on its own first, never slipped in through an option label. |

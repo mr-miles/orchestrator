@@ -126,7 +126,6 @@
         "title",
         "body",
         "kind",
-        "recommendation",
         "status",
         "raised_by",
         "asked_at"
@@ -193,7 +192,8 @@
               "type": "string",
               "minLength": 1
             }
-          }
+          },
+          "description": "Only when grounded in what the person said, or stated plainly as a common default (T2). Omitted when there are no grounds: nothing is pre-selected and the person answers in their own words or picks an option."
         },
         "depends_on": {
           "type": "array",

@@ -60,10 +60,14 @@ The Interview shows three groups, with no round numbers:
 | **Waiting on** | open questions with unsettled dependencies, greyed, each saying what it waits for | read only |
 | **Settled** | settled, out-of-scope and withdrawn questions, newest first, with the answer | Change answer (reopens it) |
 
-- The recommendation is **pre-selected**, but it doesn't count as an answer until the user clicks
-  **Agree**, or changes the selection and clicks **Confirm**. Nothing is assumed (Q20).
-- **Agree with all remaining** agrees to every Open-now question the user hasn't touched, after
-  a confirmation listing them.
+- A recommendation, when there is one, is **pre-selected**, but it doesn't count as an answer until
+  the user clicks **Agree**, or changes the selection and clicks **Confirm**. Nothing is assumed (Q20).
+- A question has a recommendation **only when something the person said supports it**, or when it
+  is stated plainly as a common default. Without grounds, nothing is pre-selected and the person
+  answers in their own words (T2). A new idea the agent wants to raise is asked about on its own
+  first ("Is X part of this?"), never slipped in through an option label.
+- **Agree with all remaining** agrees to every untouched Open-now question **that has a
+  recommendation**, after a confirmation listing them. Questions without one stay open.
 - **Not sure** keeps the question open, sets `not_sure`, and tells the agent. The agent may reword
   it, split it, or carry it to a later point. At Finalise every question of the stage must be
   settled or explicitly marked **out of scope** (Q32).
@@ -108,6 +112,25 @@ The mode is chosen per stage and can be switched at any time.
 
 In both modes the rule is the same: **the agent asks rather than assumes**. Legion's intake
 practice of writing `— assumed: <default>` is retired (Q37).
+
+## What each stage asks (T1)
+
+| Stage | Asks about | Doesn't ask about |
+|-------|------------|-------------------|
+| **Intent** | **Problem definition**: what the person knows that's relevant to the intent's sections (the problem today, why now, who's affected and how, the outcomes they want, scenarios as they live them, scope, success measures, and constraints such as budget, systems to keep, rules and deadlines) | How it should work: rules, timings, channels, tools, data, who maintains what. These are noted for later stages |
+| **Requirements** | What must be true, proposed by the agent from the intent; the person confirms or corrects | Implementation |
+| **Spec** | Behaviour and acceptance criteria the person can recognise; the agent writes the technical sections | — |
+
+Why: in the first test round, half the answers to solution-design questions were made up by the
+simulated user, who had no real view and agreed with whatever was pre-selected. So the
+recommendations, not the person, wrote the intent. In later stages the agent proposes and the
+person reacts, and that's where a non-technical person's agreement means something.
+
+**No fact is lost.** Every fact the person states (numbers, names, systems, limits, people, dates,
+exclusions) goes into a fact ledger in the agent's notes, with its source, and into a section of
+the stage's documents. Before the play-back the agent checks the ledger against the documents. If
+the person's own edit removed a fact, the agent asks where it belongs rather than putting it back.
+The details are in `skills/drafting-protocol.md`.
 
 ## Comments (Q16, Q25)
 
@@ -157,7 +180,7 @@ The agent loads two skills (03 § 2). Their benchmark for depth and concreteness
 | Grilling | In the workspace |
 |----------|------------------|
 | a round, numbered | one `questions_ask` call with the whole frontier, at most about 5 questions; ids `Q-n` assigned |
-| ➡️ recommended answer | `recommendation {answer, why}`, pre-selected, counts only on **Agree** (Q20) |
+| ➡️ recommended answer | `recommendation {answer, why}`, only when grounded in what the person said (T2); pre-selected; counts only on **Agree** (Q20) |
 | wait for answers | end the turn; answers wake the agent (Q21, Q36) |
 | a dependent question goes in a later round | not asked yet, or asked with `depends_on` so it shows under **Waiting on** |
 | facts via a sub-agent | the agent reads the repository, earlier stages and notes itself, or starts a sub-agent (Task); findings go in `notes`; no web access in v1 (Q41) |
