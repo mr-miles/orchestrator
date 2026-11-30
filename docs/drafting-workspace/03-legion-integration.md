@@ -49,7 +49,11 @@ skeleton:
 ```
 
 - **H-0** is signed by the change's **requester** (Q57). That needs a `signer` key on sign-off
-  criteria (default: decision owners, as now). H-1 and H-E1 stay with decision owners.
+  criteria (default: decision owners, as now). H-1 and H-E1 stay with decision owners. Legion
+  doesn't record who started a change today: `POST /api/changes` takes only `goal`, `workspace` and
+  `workflow`. Add `requester` to the start request and to the `Change` record (`control/change.json`),
+  using the same identity convention as `approver` on actions. An H-0 action is accepted only
+  when its `approver` equals the change's `requester`.
 - **The goal** stays the user's first description, as the record of where the change started.
   The intent's Summary becomes the change's displayed description (QI4).
 - **Design review**: the selection feeds the goal, and the intent cites the selected findings in
@@ -79,31 +83,48 @@ access for research sub-agents comes in a later version, as read-only requests (
 
 ## 3. MCP and network
 
-- The payload's `mcp.json` lists two servers: `legion` (`/mcp`, as now) and `drafting`
-  (`/drafting/mcp`, new; 07). Both are on the agent listener (`server.agent_host:mcp_port`), so the
-  existing `legion-mcp` provider profile and the gateway's SPIFFE → bearer exchange cover both.
-  The drafting server checks that the token's ticket is the stage's drafting ticket.
-- The sandbox network policy is unchanged apart from that path: the model provider plus
-  Legion's endpoints (Q10). No web access in v1.
+- `AgentRuns._mcp_json()` writes one server today (`legion`, `alwaysLoad: true`). For drafting
+  roles it writes two: `legion` (`/mcp`) and `drafting` (`/drafting/mcp`, 07), both `type: http`,
+  `alwaysLoad: true`, with no credentials; the gateway injects the bearer.
+- Both are on the agent listener (`server.agent_host:mcp_port`). The `legion-mcp` provider profile
+  (`policies/legion-mcp-profile.template.yaml`) gets a **second `endpoints` entry**: same host and
+  port, `path: /drafting/mcp`, `protocol: mcp`. OpenShell forbids sharing a host:port only with a
+  *different* protocol, so this is allowed. Its `tools/call` rule must allowlist the drafting tool
+  names: the gateway rejects any tool not listed (`${MCP_TOOLS}` today), so add a
+  `${DRAFTING_TOOLS}` placeholder.
+- The token's scope is the same. The drafting server checks that the token's ticket is the
+  stage's drafting ticket and that its role is a drafting role.
+- The sandbox network policy is otherwise unchanged: the model provider plus Legion's endpoints
+  (Q10). No web access in v1.
 
 ## 4. Drafting turns
 
-Legion's existing turn types are an attempt (dispatch: assignment, then `report`) and an
-out-of-step turn (a *consult* or reflection: resumed session, **no MCP**,
-`sandboxes/turn.py`). Drafting needs a third:
+Legion already has the turn type drafting needs, almost: the **consult** (`AgentRuns.consult`,
+`services/agent_runs.py`). A consult is a run record of its own (`run.consult`). It resumes the
+ticket agent's session **in place** in its kept sandbox, has its MCP tools, never reports, is
+**not an attempt** (`ask_again_after` returns at once for consults), runs one at a time per agent
+(`Answerer.lock`), and the sandbox is stopped once idle (`suspend_when_idle`). A2A messages to a
+stopped agent use it today.
 
-**Drafting turn**: resume the stage ticket's agent session in its kept sandbox, **with** both MCP
-servers, on a wake message. It is **not an attempt**: ending the turn without a `report` uses no
-attempt and is not an error (Legion today counts a turn without an accepted report against the
-attempt limit; that must not apply here).
+A normal run is not suitable: when it ends without a report, Legion prompts it again
+(`ask_again`), then fails it ("finished without an accepted report"), and that failure is an
+attempt.
+
+**Drafting turn = a consult variant** (`run.drafting = True`) with three differences:
+
+| Consult today | Drafting turn |
+|---------------|---------------|
+| only the Skill tool plus MCP (`tools=False`) | the full built-in tools (Q23), for reading the repository |
+| `legion` MCP only | `legion` + `drafting` MCP |
+| an agent that hasn't started can't be consulted (`NoAgent`); only the resolver starts fresh | the **first** wake of a stage ticket starts its agent fresh in a new sandbox, with its rendered assignment as the prompt |
 
 ```python
 class DraftingTurns:
     async def wake(self, change_id: str, ticket_id: str, reason: WakeReason) -> None: ...
-    # first wake of a ticket: dispatch the ticket's first run as usual (its prompt includes the mode)
-    # later wakes: a drafting turn on the latest session (Answerer.session_run)
+    # every drafting turn (the first included) is a consult-style run: never an attempt
     # one turn at a time per ticket (Answerer.lock); wakes during a turn are queued and
     # coalesced into a single next turn
+    # the publish turn (§ 5) is the ticket's normal run: the attempt
 ```
 
 **Triggers** (Q9, Q21, Q16): answers after about 30 s with no new answer, leaving the Interview, or
@@ -111,10 +132,19 @@ class DraftingTurns:
 stage mode; a sign-off rejection; Finalise (a *publish* turn, below). Plain section edits by the
 user do **not** wake the agent; they reach it with the next wake.
 
-**Sleeping**: after a drafting turn the sandbox is stopped after a 2-minute grace period, so a
-quick follow-up answer doesn't pay for a restart. The session is resumed next time (Q24). If
-the session can't be resumed, a fresh run starts from the drafts (the interview and the notes hold
-the state), as with any Legion restart.
+**Sleeping**: after a drafting turn the sandbox is handed to `suspend_when_idle`, after a
+2-minute grace period, so a quick follow-up answer doesn't pay for a restart. The session is
+resumed next time (Q24). If the session can't be resumed, a fresh run starts from the drafts (the
+interview and the notes hold the state), as with any Legion restart.
+
+**Legion's existing `ask_human`, and why it isn't used here.** Agents can already ask a decision
+owner a free-text question through the change's A2A orchestrator card (`AgentQuestion`,
+`/api/changes/<id>/questions`). The agent **waits** on an in-memory A2A task, and the question is
+withdrawn if the sandbox goes or the controller restarts. Drafting needs questions that are
+durable, structured (choices, a recommendation, dependencies, links to sections), answered by the
+requester rather than a decision owner, and that don't keep a sandbox running (Q9, Q13, Q36). So
+the Interview replaces `ask_human` for drafting roles, and `ask_human` stays as it is for every
+other role.
 
 ### Wake message
 
@@ -164,14 +194,16 @@ to your comment", "Ready to finalise", "Waiting for sign-off". They drive the Dr
 | Area | Change |
 |------|--------|
 | `assets/workflows/*.yaml` | `intent` stage with `agent:explorer` and H-0 in every workflow; `intake.inputs: [intent]` |
-| sign-off criteria | new `signer: requester` |
+| sign-off criteria, change record | new `signer: requester`; `requester` on `POST /api/changes` and `Change` |
 | `assets/roles.yaml` | `explorer` role; `drafting-protocol` and `grilling` skills on intake and planner |
 | `assets/prompts/` | new `explorer.md`; `intake.md` without "assumed"; `planner.md` drafting with the user |
 | `assets/skills/` | `drafting-protocol.md`, `grilling.md` |
 | `assets/schemas/` | extended rule format (04); new `intent`, `interview`; stricter `requirements`, `delta-spec` (05); bindings for `intent.md`, `supporting/*` |
 | `store/schemas.py` | valid/complete levels, `sections`, `repeat`, `item_id`, `item_ref`, `covers`, cross-document resolver (04) |
 | design-review workflow | G-DR4 retired; coverage via the intent's `sources` |
-| engine | `DraftingTurns`: drafting turn type with MCP, not an attempt; wake queue; grace-period stop |
+| engine | `DraftingTurns`: a consult variant (`run.drafting`): full tools, both MCP servers, may start fresh, never an attempt; wake queue; grace period before `suspend_when_idle` |
 | server | `/drafting/mcp` on the agent listener; `/api/changes/<id>/drafts/*` REST and SSE (11) |
+| `policies/legion-mcp-profile.template.yaml` | second endpoint `/drafting/mcp` with a `${DRAFTING_TOOLS}` allowlist |
+| `AgentRuns._mcp_json` | `drafting` server added for drafting roles |
 | new package | `legion_orch/drafting/`: store, validator glue, tools, REST, events (06, 07, 10) |
 | attention | draft attention items |

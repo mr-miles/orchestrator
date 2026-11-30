@@ -1,46 +1,133 @@
 {
   "x-format": "markdown",
   "description": "The intent: a structured version of the change description, drafted from the change's goal with the user (QI2). Every later document traces back to its numbered items.",
-  "title": {"required": true},
+  "title": {
+    "required": true
+  },
   "sections": [
-    {"key": "summary", "heading": "Summary", "required": true, "format": "prose",
-     "guidance": "What the change is, in two or three sentences a stranger would understand."},
-    {"key": "why", "heading": "Why", "required": true, "format": "prose",
-     "guidance": "The problem today and why it matters now. Concrete, not generic."},
-    {"key": "who", "heading": "Who it affects", "required": true, "format": "list",
-     "min_items": 1, "max_items": 15,
-     "guidance": "Each kind of person or team, and how the change touches them."},
-    {"key": "outcomes", "heading": "Outcomes", "required": true, "format": "list", "item_id": "O",
-     "min_items": 1, "max_items": 20,
-     "guidance": "What is different when it's done, in the user's terms."},
-    {"key": "scenarios", "heading": "Scenarios", "required": true, "format": "list", "item_id": "S",
-     "min_items": 1, "max_items": 30,
-     "guidance": "Concrete situations: 'When X happens, Y should…'. These become acceptance criteria later."},
-    {"key": "in_scope", "heading": "In scope", "required": true, "format": "list", "item_id": "IN",
-     "min_items": 1, "max_items": 30,
-     "guidance": "What this change includes."},
-    {"key": "out_of_scope", "heading": "Out of scope", "required": true, "format": "list", "item_id": "OUT",
-     "min_items": 1, "max_items": 30,
-     "guidance": "What this change deliberately leaves out."},
-    {"key": "success_measures", "heading": "Success measures", "required": true, "format": "list", "item_id": "M",
-     "min_items": 1, "max_items": 15,
-     "guidance": "How we'll know it worked. Measurable where possible."},
-    {"key": "constraints", "heading": "Constraints", "required": false, "format": "list",
-     "max_items": 20,
-     "guidance": "Deadlines, policies, systems it must work with."},
-    {"key": "terms", "heading": "Terms", "required": false, "format": "table",
-     "columns": [{"name": "Term", "required": true}, {"name": "Meaning", "required": true}],
-     "min_rows": 1,
-     "guidance": "Words that have a specific meaning in this change."},
-    {"key": "sources", "heading": "Sources", "required": false, "format": "list",
-     "item_ref": {"doc": "selection", "sections": ["selected"]},
-     "guidance": "Design-review only: the selected findings this intent addresses."}
+    {
+      "key": "summary",
+      "heading": "Summary",
+      "required": true,
+      "format": "prose",
+      "guidance": "What the change is, in two or three sentences a stranger would understand."
+    },
+    {
+      "key": "why",
+      "heading": "Why",
+      "required": true,
+      "format": "prose",
+      "guidance": "The problem today and why it matters now. Concrete, not generic."
+    },
+    {
+      "key": "who",
+      "heading": "Who it affects",
+      "required": true,
+      "format": "list",
+      "min_items": 1,
+      "max_items": 15,
+      "guidance": "Each kind of person or team, and how the change touches them."
+    },
+    {
+      "key": "outcomes",
+      "heading": "Outcomes",
+      "required": true,
+      "format": "list",
+      "item_id": "O",
+      "min_items": 1,
+      "max_items": 20,
+      "guidance": "What is different when it's done, in the user's terms."
+    },
+    {
+      "key": "scenarios",
+      "heading": "Scenarios",
+      "required": true,
+      "format": "list",
+      "item_id": "S",
+      "min_items": 1,
+      "max_items": 30,
+      "guidance": "Concrete situations: 'When X happens, Y should…'. These become acceptance criteria later."
+    },
+    {
+      "key": "in_scope",
+      "heading": "In scope",
+      "required": true,
+      "format": "list",
+      "item_id": "IN",
+      "min_items": 1,
+      "max_items": 30,
+      "guidance": "What this change includes."
+    },
+    {
+      "key": "out_of_scope",
+      "heading": "Out of scope",
+      "required": true,
+      "format": "list",
+      "item_id": "OUT",
+      "min_items": 1,
+      "max_items": 30,
+      "guidance": "What this change deliberately leaves out."
+    },
+    {
+      "key": "success_measures",
+      "heading": "Success measures",
+      "required": true,
+      "format": "list",
+      "item_id": "M",
+      "min_items": 1,
+      "max_items": 15,
+      "guidance": "How we'll know it worked. Measurable where possible."
+    },
+    {
+      "key": "constraints",
+      "heading": "Constraints",
+      "required": false,
+      "format": "list",
+      "max_items": 20,
+      "guidance": "Deadlines, policies, systems it must work with."
+    },
+    {
+      "key": "terms",
+      "heading": "Terms",
+      "required": false,
+      "format": "table",
+      "columns": [
+        {
+          "name": "Term",
+          "required": true
+        },
+        {
+          "name": "Meaning",
+          "required": true
+        }
+      ],
+      "min_rows": 1,
+      "guidance": "Words that have a specific meaning in this change."
+    },
+    {
+      "key": "sources",
+      "heading": "Sources",
+      "required": false,
+      "format": "list",
+      "item_ref": {
+        "doc": "selection",
+        "ids": "$.selected[*].id"
+      },
+      "guidance": "Design-review only: the selected findings this intent addresses."
+    }
   ],
   "completeness": [
-    {"rule": "covers",
-     "targets": {"doc": "selection", "sections": ["selected"]},
-     "by": ["sources"],
-     "when": "doc_exists",
-     "message": "Every finding selected for this change needs to be listed under Sources."}
+    {
+      "rule": "covers",
+      "targets": {
+        "doc": "selection",
+        "ids": "$.selected[*].id"
+      },
+      "by": [
+        "sources"
+      ],
+      "when": "doc_exists",
+      "message": "Every finding selected for this change needs to be listed under Sources."
+    }
   ]
 }

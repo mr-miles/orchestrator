@@ -105,6 +105,9 @@ never checked.
   `doc` **of the same change** — the current draft while drafting, the published version in the
   document store.
 - `doc` names a document type of the change: `intent`, `requirements`, `selection`.
+- For a **JSON** document, which has no sections, use `"ids"` instead of `"sections"`: a path to the
+  id strings, in a small JSONPath subset (`$.a.b`, `[*]`). For example
+  `{"doc": "selection", "ids": "$.selected[*].id"}` gives the selected findings `F-n`.
 - `"note": "required"` makes the note mandatory (e.g. the reason for a deferred item).
 - `"note_ids": "<key>"` makes the note a comma-separated list of item ids from section `<key>` of
   **this** document, checked at the valid level. For example, `- S-1 — AC-1, AC-2` in a delta
@@ -155,7 +158,8 @@ change. For example, the intent's Sources rule applies only to design-review cha
 
 `covers`: every live item id in `targets` must be referenced by at least one `item_ref` list named
 in `by` (`repeat.<field>` = that field in any block; a plain key = a fixed section). Always
-complete-level. The message is shown to the user in plain words and to the agent.
+complete-level. `targets` takes `sections` for markdown documents or `ids` for JSON ones, as `item_ref`
+does. The message is shown to the user in plain words and to the agent.
 
 ## Open-question links
 
