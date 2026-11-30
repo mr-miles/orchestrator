@@ -101,7 +101,7 @@ A new thread or a reply wakes the agent (Q9, Q36).
 | POST | `/stages/{stage}/start` | `{mode: "explore" \| "draft_first"}` | Opens the stage and wakes its agent |
 | POST | `/stages/{stage}/mode` | `{mode}` | Switch at any time (Q55) |
 | POST | `/stages/{stage}/finalise` | — | Only when `stage_check` says complete. That includes the stage's play-back `confirm` question being settled, like any other question (06 § Publishing). Starts the publish turn |
-| POST | `/stages/{stage}/reopen` | `{reason?}` | Back to drafting; later stages are marked needs-review (Q56) |
+| POST | `/stages/{stage}/reopen` | `{reason?}` | Back to drafting; later stages are marked needs-review (Q56). Refused with `delivery_started` once delivery is under way (D1) |
 
 H-0, H-1 and H-E1 sign-offs use Legion's existing sign-off actions (`/api/changes/{cid}/act`). The
 drafting UI shows them; it doesn't duplicate them.

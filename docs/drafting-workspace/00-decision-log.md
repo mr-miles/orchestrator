@@ -89,3 +89,10 @@ the answer records their version.
 |---|----------|
 | Q65 | Use the upstream `grilling` skill **verbatim**; we don't write our own. It's pinned at a commit, MIT-licensed, and its licence ships with it (`skills/grilling.md`, `skills/grilling.LICENSE`). Our `drafting-protocol` skill maps its chat mechanics onto the workspace. |
 | Q66 | `reference/claude-docs-editing-guide.md` is kept verbatim as the benchmark for acceptable agent-facing guidance. The `drafting-protocol` skill, the drafting tool descriptions (07) and the interview guidance (08) are held to its standard. |
+
+## From checking Legion's code (1 Dec 2026)
+
+| # | Decision |
+|---|----------|
+| D1 | Reopen is allowed only until delivery starts. After that, a change of intent is a new change. |
+| D2 | `plan-format` names contracts but fixes no format. Every delta spec gets a required **Contracts** section in a new `technical` format (markdown with code blocks, tables and `###` headings), written by the agent and commentable by the user. `spec.md` sections follow the `architect-planner` soul: Overview, Contracts (shared), File placement, Data and control flow, Compatibility, Failure modes. |

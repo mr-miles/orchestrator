@@ -23,7 +23,7 @@ Each stage has a **mode**, `explore` or `draft_first`, chosen when the stage ope
 any time (Q55). The mode only changes how the agent behaves (08); the model is the same.
 
 Stage state: `not_started → drafting → published (awaiting sign-off) → accepted`. A rejection, or
-the user pressing **Reopen**, goes back to `drafting` (Q56). Reopening an accepted stage marks
+the user pressing **Reopen**, goes back to `drafting` (Q56). Reopen is available **only until delivery starts** (the change's `delivery` stage has a ticket under way). After that, changing the intent means starting a new change (D1). Reopening an accepted stage marks
 later stages **needs review**, following Legion's `stale` rules.
 
 ## Entities
