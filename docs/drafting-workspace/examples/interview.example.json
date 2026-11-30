@@ -1,0 +1,241 @@
+{
+  "change_id": "c_01JD8X",
+  "questions": [
+    {
+      "id": "Q-1",
+      "stage": "intent",
+      "title": "Who feels this most?",
+      "body": "Who spends the most time on reconciliation today?",
+      "kind": "single_choice",
+      "options": [
+        {
+          "value": "ap_clerk",
+          "label": "Accounts payable clerks"
+        },
+        {
+          "value": "ops_lead",
+          "label": "The finance ops lead"
+        },
+        {
+          "value": "controller",
+          "label": "The financial controller"
+        }
+      ],
+      "allow_other": true,
+      "recommendation": {
+        "answer": {
+          "value": "ops_lead"
+        },
+        "why": "Your description mentions month-end, which the ops lead usually runs."
+      },
+      "depends_on": [],
+      "sections": [
+        {
+          "doc": "intent",
+          "section": "who",
+          "incorporated": true
+        }
+      ],
+      "status": "settled",
+      "answer": {
+        "value": {
+          "value": "ops_lead"
+        },
+        "agreed_with_recommendation": true,
+        "by": "user:miles",
+        "at": "2026-11-30T14:01:10Z"
+      },
+      "raised_by": {
+        "kind": "explorer"
+      },
+      "asked_at": "2026-11-30T14:00:02Z",
+      "settled_at": "2026-11-30T14:01:10Z"
+    },
+    {
+      "id": "Q-2",
+      "stage": "intent",
+      "title": "What goes wrong?",
+      "body": "What usually goes wrong when invoices are reconciled?",
+      "kind": "multi_choice",
+      "options": [
+        {
+          "value": "missing_po",
+          "label": "Invoices with no matching purchase order"
+        },
+        {
+          "value": "amount",
+          "label": "Amounts that differ from the purchase order"
+        },
+        {
+          "value": "manual",
+          "label": "Supplier PDFs re-keyed by hand"
+        },
+        {
+          "value": "currency",
+          "label": "Currency differences"
+        }
+      ],
+      "allow_other": true,
+      "recommendation": {
+        "answer": {
+          "values": [
+            "missing_po"
+          ]
+        },
+        "why": "It's the problem your description names."
+      },
+      "depends_on": [],
+      "sections": [
+        {
+          "doc": "intent",
+          "section": "why",
+          "incorporated": true
+        },
+        {
+          "doc": "intent",
+          "section": "scenarios",
+          "incorporated": true
+        }
+      ],
+      "status": "settled",
+      "answer": {
+        "value": {
+          "values": [
+            "missing_po",
+            "amount",
+            "manual"
+          ]
+        },
+        "agreed_with_recommendation": false,
+        "by": "user:miles",
+        "at": "2026-11-30T14:01:40Z"
+      },
+      "raised_by": {
+        "kind": "explorer"
+      },
+      "asked_at": "2026-11-30T14:00:02Z",
+      "settled_at": "2026-11-30T14:01:40Z"
+    },
+    {
+      "id": "Q-3",
+      "stage": "intent",
+      "title": "Reading supplier PDFs",
+      "body": "Should reading supplier PDFs automatically be part of this change?",
+      "kind": "confirm",
+      "recommendation": {
+        "answer": {
+          "value": "no"
+        },
+        "why": "It's a separate, larger piece of work; matching helps without it."
+      },
+      "depends_on": [
+        "Q-2"
+      ],
+      "sections": [
+        {
+          "doc": "intent",
+          "section": "out_of_scope",
+          "incorporated": true
+        }
+      ],
+      "status": "settled",
+      "answer": {
+        "value": {
+          "value": "no"
+        },
+        "agreed_with_recommendation": true,
+        "by": "user:miles",
+        "at": "2026-11-30T14:05:12Z"
+      },
+      "raised_by": {
+        "kind": "explorer"
+      },
+      "asked_at": "2026-11-30T14:02:30Z",
+      "settled_at": "2026-11-30T14:05:12Z"
+    },
+    {
+      "id": "Q-4",
+      "stage": "intent",
+      "title": "Month-end target",
+      "body": "How many working days should month-end take once this is done?",
+      "kind": "single_choice",
+      "options": [
+        {
+          "value": "3",
+          "label": "3 days"
+        },
+        {
+          "value": "4",
+          "label": "4 days"
+        },
+        {
+          "value": "5",
+          "label": "Same as now (5 days), but without overtime"
+        }
+      ],
+      "allow_other": true,
+      "recommendation": {
+        "answer": {
+          "value": "4"
+        },
+        "why": "A one-day saving is realistic from matching alone."
+      },
+      "depends_on": [
+        "Q-1"
+      ],
+      "sections": [
+        {
+          "doc": "intent",
+          "section": "outcomes",
+          "incorporated": true
+        },
+        {
+          "doc": "intent",
+          "section": "success_measures",
+          "incorporated": true
+        }
+      ],
+      "status": "settled",
+      "answer": {
+        "value": {
+          "value": "3",
+          "other_text": "and no overtime"
+        },
+        "agreed_with_recommendation": false,
+        "by": "user:miles",
+        "at": "2026-11-30T14:05:30Z"
+      },
+      "raised_by": {
+        "kind": "explorer"
+      },
+      "asked_at": "2026-11-30T14:02:30Z",
+      "settled_at": "2026-11-30T14:05:30Z"
+    },
+    {
+      "id": "Q-5",
+      "stage": "intent",
+      "title": "Is this the intent?",
+      "body": "Here's the intent as it stands: faster matching on arrival, budget holders asked the same day, PDF reading left out, month-end in 3 days without overtime. Does this match what you have in mind?",
+      "kind": "confirm",
+      "recommendation": {
+        "answer": {
+          "value": "yes"
+        },
+        "why": "Every section is written from your answers; nothing was assumed."
+      },
+      "depends_on": [
+        "Q-1",
+        "Q-2",
+        "Q-3",
+        "Q-4"
+      ],
+      "sections": [],
+      "status": "open",
+      "raised_by": {
+        "kind": "explorer",
+        "ref": "playback"
+      },
+      "asked_at": "2026-11-30T14:09:00Z"
+    }
+  ]
+}
