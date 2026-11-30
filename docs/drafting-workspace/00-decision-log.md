@@ -103,3 +103,4 @@ the answer records their version.
 |---|----------|
 | T1 | The intent stage is **problem definition, not solution specification**. The agent asks only what the person knows that's relevant to the intent's sections. Solution-design questions go to the requirements and spec stages. **No fact the person states is lost**: a fact ledger is checked before the play-back. |
 | T2 | A question has a pre-selected recommendation **only when something the person said supports it**, or when it is stated plainly as a common default. Otherwise nothing is pre-selected; this amends Q20. A new idea the agent wants to raise is asked about on its own first, never slipped in through an option label. |
+| T3 | The Interview has two groups, **Open now** and **Settled**. The "Waiting on" group is dropped, which amends Q19, because the agent asks a question only once its prerequisites are settled. `depends_on` is optional context shown on the card ("Follows from your answer to Q-4"). |

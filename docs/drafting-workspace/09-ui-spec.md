@@ -26,8 +26,8 @@ paths, schema names, JSON or markdown syntax. The only ids shown are item ids (`
 │ Requirements │ ‹ › Intent › REQ-4                  │ Open now (3)          │
 │  ▓▓▓▓░ 4/6   │ REQUIREMENTS            ▓▓▓▓░ 4/6   │  Q-14 Who signs off…  │
 │ Risk (view)  │ ─────────────────────────────────── │  [✓ Agree] [Not sure] │
-│ Interview 3  │ REQ-4 — Match invoices to POs       │ Waiting on (2)        │
-│ Notes        │  Statement                     ✎    │ Settled (11)          │
+│ Interview 3  │ REQ-4 — Match invoices to POs       │ Settled (11)          │
+│ Notes        │  Statement                     ✎    │                       │
 │              │   …                                 │                       │
 │              │  From  [O-2 Faster close] [S-1 …]   │                       │
 │              │  ◦ Open question: How strict…  →    │                       │
