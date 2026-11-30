@@ -37,7 +37,7 @@ paths, schema names, JSON or markdown syntax. The only ids shown are item ids (`
 
 - **Stage stepper** across the top: each stage with its state (not started, drafting, publishing,
   waiting for sign-off, accepted, needs review) and, for the current stage, the **mode toggle**
-  (Explore / Draft first, Q55). Earlier stages open read-only with a **Reopen** button (Q56).
+  (Explore / Draft first, Q55). Earlier stages open read-only with a **Reopen** button (Q56). Once delivery has started it is replaced by "Delivery has started: start a new change to change this" (D1).
 - **Documents list** for the selected stage, each with a progress bar; read-only documents marked
   "view only"; the Interview with its open count; Notes.
 - **Document panel** in the middle.
@@ -77,6 +77,7 @@ schema would refuse. There is **no raw markdown mode**.
 | `list` with `item_ref` | A **picker** of eligible items (id + text) from the referenced document; each chosen item may carry a short note. No typing of ids (QR2b). |
 | `table` | A grid with exactly the declared columns; add and remove rows only; single-line cells; required cells flagged until filled (QI5). |
 | `choice` | A dropdown of the `enum` values. |
+| `technical`, and any `"author": "agent"` section | **No editor.** Rendered (code blocks highlighted, tables) with comments only. A note says "Written by the agent from the code; comment to ask for a change" (D2). |
 | repeat blocks | **Add requirement** creates a block with all its fields; **Remove** retires it after a confirmation (its id is not reused). |
 
 Save sends the section with the hash it opened with (06). Validation messages, if the server ever

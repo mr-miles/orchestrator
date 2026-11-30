@@ -10,7 +10,8 @@
       "heading": "Current behaviour",
       "required": true,
       "format": "prose",
-      "guidance": "What the system does today, from the repository. Written by the agent; the user can comment."
+      "guidance": "What the system does today, from the repository. Written by the agent; the user can comment.",
+      "author": "agent"
     },
     {
       "key": "change",
@@ -18,6 +19,14 @@
       "required": true,
       "format": "prose",
       "guidance": "What will be different, in terms the user recognises."
+    },
+    {
+      "key": "contracts",
+      "heading": "Contracts",
+      "required": true,
+      "format": "technical",
+      "author": "agent",
+      "guidance": "API and type shapes this change creates or alters: signatures, field names, status codes, error shapes. Any notation that fits (a type, an OpenAPI fragment, a table); implementers and reviewers hold builds to it exactly."
     },
     {
       "key": "acceptance",

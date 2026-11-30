@@ -54,7 +54,8 @@ declared order. Optional sections that are empty are omitted.
   "key": "outcomes",                  // stable key, used by tools, links, item_ref
   "heading": "Outcomes",              // the exact '## ' heading text
   "required": true,                   // complete-level: must be non-empty
-  "format": "prose" | "list" | "table" | "choice",
+  "format": "prose" | "list" | "table" | "choice" | "technical",
+  "author": "any" | "agent",          // "agent": the user can comment but not edit (default "any")
   "guidance": "What is different when it's done, in the user's words.",  // agent + empty-state hint
 
   // list only
@@ -79,6 +80,7 @@ declared order. Optional sections that are empty are omitted.
 | `list` | Exactly one bullet list. Each item is a single paragraph of prose-level inline markdown. No nesting. |
 | `table` | Exactly one GFM table whose header row equals `columns` (names, order). Cells are plain inline text, no line breaks. Required columns must be non-empty in every row (QI5). |
 | `choice` | A single line equal to one of `enum`. |
+| `technical` | Markdown for technical detail: paragraphs, lists, GFM tables, fenced code blocks (with a language tag), and `###`–`######` headings. No `#`/`##` headings, no HTML, no images. Used for contracts, data and control flow, and similar. Always `"author": "agent"`: there is no user editor for it (Q8), only comments. |
 
 Every format: max 20 000 characters per section; Unicode NFC; `\r\n` normalised to `\n`.
 
@@ -182,7 +184,7 @@ Validation returns issues, never free text only:
 `unknown_section`, `section_order`, `heading_level`, `format_mismatch`, `list_nested`,
 `table_columns`, `table_cell_empty`, `table_cell_multiline`, `choice_value`, `too_large`,
 `id_missing`, `id_changed`, `id_duplicate`, `id_retired`, `ref_unresolved`, `ref_not_allowed`,
-`required_empty`, `min_items`, `min_rows`, `repeat_min`, `coverage`, `open_question`.
+`required_empty`, `min_items`, `min_rows`, `repeat_min`, `coverage`, `open_question`, `agent_only` (a user write to an `"author": "agent"` section).
 
 ## Implementation notes
 

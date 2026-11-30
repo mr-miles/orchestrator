@@ -59,8 +59,12 @@ skeleton:
 - **Design review**: the selection feeds the goal, and the intent cites the selected findings in
   its `sources` section. The intent's completeness rule ("every selected finding is in Sources")
   **replaces G-DR4** (QR2d). Requirements cite only the intent.
-- **Stale rules**: reopening an accepted intent marks `intake` and `design` stale (redo).
-  Reopening requirements marks `design` stale.
+- **Stale rules**: add `stale: {agent:intake: redo, agent:planner: redo}`. Legion's stale mechanism
+  (`tickets/stale.py`) fires when a sign-off moves an output to a **different version**. So a
+  reopened, republished intent signed again at H-0 redoes intake, and the new requirements signed
+  at H-1 redo the design. The workflow pauses until nothing else is active, as for any revision.
+  **Reopen is allowed only until delivery starts** (D1): after that, a change of intent is a new
+  change, because redoing the design would replan builds that may already be committed.
 
 ## 2. Roles, skills and prompts
 

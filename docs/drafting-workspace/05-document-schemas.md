@@ -78,15 +78,20 @@ will get extra checks."
 
 ## Spec overview (`tickets/design/spec.md`, schema `spec`)
 
-Currently free markdown in Legion (`markdown`). Proposed sections, to be confirmed against the
-`plan-format` skill (14):
+Currently free markdown in Legion (`markdown`). `plan-format` calls it "the overview tying [the
+delta specs] together". Its sections follow the `architect-planner` soul's list of what the spec
+covers (D2):
 
-| Section | Required | Format |
-|---------|----------|--------|
-| Overview | yes | prose |
-| Approach | yes | prose |
-| Affected areas | yes | list |
-| Risks and mitigations | no | list |
+| Section | Required | Format | Author |
+|---------|----------|--------|--------|
+| Overview | yes | prose | explored with the user, or drafted first |
+| Contracts | no | technical | agent: contracts shared by several requirements |
+| File placement | yes | list | agent |
+| Data and control flow | yes | technical | agent: happy, null, empty and error paths |
+| Compatibility | yes | prose | agent |
+| Failure modes | yes | list | agent |
+
+The user can comment on every agent-authored section (Q59).
 
 ## Delta spec (`tickets/design/specs/REQ-n.md`, schema `delta-spec`)
 
@@ -95,8 +100,9 @@ are kept, now with formats (QR3):
 
 | Section | Required | Format | Written by |
 |---------|----------|--------|-----------|
-| Current behaviour | yes | prose | the agent, from the repository; the user can comment |
+| Current behaviour | yes | prose | the agent, from the repository (`author: agent`); the user can comment |
 | Change | yes | prose | explored with the user, or drafted first |
+| Contracts | yes | technical | the agent: API and type shapes, status codes, error shapes, field names, in whatever notation fits (a type, an OpenAPI fragment, a table). Implementers and reviewers hold builds to it exactly (D2) |
 | Acceptance criteria | yes | list, `AC-n` | explored with the user |
 | Scenarios checked | no | list, `item_ref → intent (scenarios)` | which intent scenarios these criteria prove |
 
