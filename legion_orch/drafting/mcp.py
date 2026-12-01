@@ -1,0 +1,148 @@
+"""The drafting tools on ``/drafting/mcp`` (docs/drafting-workspace/07).
+
+Served on the agent listener next to ``/mcp``, to drafting roles only (explorer, intake,
+planner), with the same gateway-injected, ticket-scoped bearer: the caller is the live run
+behind it. The store then checks that the run's ticket is the current ticket of the stage it
+writes to (``stale_ticket``, ``stage_readonly``).
+
+Refusals are returned, not raised: ``{"ok": false, "error": {code, message, data}}``, so the
+agent sees the code and the data it needs to recover (current content, hash, holder…). Only a
+caller that isn't a drafting run gets a :class:`ToolError`.
+
+This milestone serves the document, section, notes, comment and activity tools; the interview
+(M3), feedback and publish tools (M4) are added with their milestones.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+from .descriptions import DESCRIPTIONS
+from .model import DRAFTING_ROLES, Actor, DraftError
+from .store import DraftStore
+
+INSTRUCTIONS = """Drafting tools: you and one person write this stage's documents together.
+Load the drafting-protocol skill first. Call draft_overview() at the start of every turn.
+Everything the person sees from you goes through these tools; your text output is never shown.
+Refusals come back as {"ok": false, "error": {"code", "message", "data"}}: read the code and
+data, fix, resend."""
+
+SERVED = ("draft_overview", "draft_read", "draft_schema", "comments_list", "section_set",
+          "section_edit", "section_clear", "block_add", "block_retire", "block_retitle", "focus",
+          "notes_append", "comment_reply", "activity_post", "stage_check")
+# The gateway's allowlist for /drafting/mcp (${DRAFTING_TOOLS}) is generated from this list.
+DRAFTING_TOOLS = SERVED
+
+# (change id, ticket, role, run id) behind a request, or None
+Caller = Callable[[Any], tuple[str, str, str, str] | None]
+
+
+def build_drafting_mcp(store: DraftStore, caller: Caller, middleware: list | None = None) -> MCPServer:
+    server = MCPServer("drafting", instructions=INSTRUCTIONS, middleware=middleware or [])
+
+    def who(ctx: Context) -> tuple[str, Actor]:
+        found = caller(ctx.request_context.request)
+        if found is None:
+            raise ToolError("no live run for this sandbox identity")
+        change, ticket, role, run_id = found
+        if role not in DRAFTING_ROLES:
+            raise ToolError(f"the drafting tools are for drafting roles ({', '.join(DRAFTING_ROLES)})")
+        return change, Actor.agent(role, ticket, turn_id=run_id)
+
+    def call(ctx: Context, fn: Callable[[str, Actor], dict | list]) -> Any:
+        change, actor = who(ctx)
+        try:
+            return fn(change, actor)
+        except DraftError as e:
+            return e.to_dict()
+
+    def tool(name: str):
+        return server.tool(name=name, description=DESCRIPTIONS[name])
+
+    def stage_of(change: str, actor: Actor) -> dict | None:
+        return next((s for s in store._stages(change).values() if s["ticket_id"] == actor.ticket), None)
+
+    # ------------------------------------------------------------------------- read
+    @tool("draft_overview")
+    async def draft_overview(ctx: Context) -> dict:
+        def run(change, actor):
+            out = store.overview(change)
+            st = stage_of(change, actor)
+            out["since_last_turn"] = store.since(change, st["agent_seen_rev"] if st else 0)
+            if st:
+                out["your_stage"] = st["stage"]
+            return out
+        return call(ctx, run)
+
+    @tool("draft_read")
+    async def draft_read(ctx: Context, doc: str, sections: list[str] | None = None,
+                         since_rev: int | None = None) -> dict:
+        return call(ctx, lambda change, _: store.read(change, doc, sections, since_rev))
+
+    @tool("draft_schema")
+    async def draft_schema(ctx: Context, doc: str) -> dict:
+        return call(ctx, lambda change, _: store.schema(change, doc))
+
+    @tool("comments_list")
+    async def comments_list(ctx: Context, status: str | None = "open", doc: str | None = None) -> dict:
+        return call(ctx, lambda change, _: {"threads": store.comments_list(change, status, doc)})
+
+    # ------------------------------------------------------------------------ write
+    @tool("section_set")
+    async def section_set(ctx: Context, doc: str, section: str, content: str,
+                          if_hash: str | None = None, confirmed_by: str | None = None) -> dict:
+        return call(ctx, lambda change, a: store.section_set(a, change, doc, section, content,
+                                                             if_hash, confirmed_by))
+
+    @tool("section_edit")
+    async def section_edit(ctx: Context, doc: str, section: str, edits: list[dict[str, Any]],
+                           confirmed_by: str | None = None) -> dict:
+        return call(ctx, lambda change, a: store.section_edit(a, change, doc, section, edits,
+                                                              confirmed_by))
+
+    @tool("section_clear")
+    async def section_clear(ctx: Context, doc: str, section: str, if_hash: str | None = None,
+                            confirmed_by: str | None = None) -> dict:
+        return call(ctx, lambda change, a: store.section_clear(a, change, doc, section, if_hash,
+                                                               confirmed_by))
+
+    @tool("block_add")
+    async def block_add(ctx: Context, doc: str, title: str,
+                        fields: dict[str, str] | None = None) -> dict:
+        return call(ctx, lambda change, a: store.block_add(a, change, doc, title, fields))
+
+    @tool("block_retire")
+    async def block_retire(ctx: Context, doc: str, block_id: str, reason: str,
+                           confirmed_by: str | None = None) -> dict:
+        return call(ctx, lambda change, a: store.block_retire(a, change, doc, block_id, reason,
+                                                              confirmed_by))
+
+    @tool("block_retitle")
+    async def block_retitle(ctx: Context, doc: str, block_id: str, title: str) -> dict:
+        return call(ctx, lambda change, a: store.block_retitle(a, change, doc, block_id, title))
+
+    @tool("focus")
+    async def focus(ctx: Context, doc: str, section: str) -> dict:
+        return call(ctx, lambda change, a: store.focus(a, change, doc, section))
+
+    @tool("notes_append")
+    async def notes_append(ctx: Context, text: str) -> dict:
+        return call(ctx, lambda change, a: store.notes_append(a, change, text))
+
+    @tool("comment_reply")
+    async def comment_reply(ctx: Context, thread: str, text: str, resolve: bool = False) -> dict:
+        return call(ctx, lambda change, a: store.comment_reply(a, change, thread, text, resolve))
+
+    @tool("activity_post")
+    async def activity_post(ctx: Context, text: str, doc: str | None = None,
+                            section: str | None = None) -> dict:
+        return call(ctx, lambda change, a: store.activity_post(a, change, text, doc, section))
+
+    @tool("stage_check")
+    async def stage_check(ctx: Context, stage: str) -> dict:
+        return call(ctx, lambda change, _: store.stage_check(change, stage))
+
+    return server

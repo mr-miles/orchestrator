@@ -1022,6 +1022,72 @@ class DraftStore:
                 break
         return out
 
+    # ================================================== what the agent hasn't seen; activity
+    def since(self, change: str, rev: int) -> dict:
+        """Everything the person did after ``rev`` (10 § Telling the agent what changed): edits,
+        comments, block and stage events – records whose actor isn't an agent."""
+        edits, comments, other = [], [], []
+        for (r,) in self._q("SELECT record FROM draft_changes WHERE change=? AND rev>? ORDER BY rev",
+                            change, rev):
+            c = json.loads(r)
+            if c["actor"]["kind"] == "agent":
+                continue
+            item = {k: c[k] for k in ("rev", "doc", "section", "kind", "actor")}
+            if c["kind"].startswith("comment_"):
+                comments.append(item | {"thread": (c["detail"] or {}).get("thread"),
+                                        "text": c["after"]})
+            elif c["kind"].startswith(("section_", "block_", "doc_retitled")):
+                edits.append(item)
+            else:
+                other.append(item | {"detail": c["detail"]})
+        return {"edits": edits, "comments": comments, "events": other}
+
+    def activity_post(self, actor: Actor, change: str, text: str, doc: str | None = None,
+                      section: str | None = None) -> dict:
+        """One plain-language line in the activity feed."""
+        text = " ".join((text or "").split())
+        if not text:
+            raise DraftError("invalid", "An activity line needs some text.")
+        if len(text) > 300:
+            raise DraftError("too_large", "Keep activity lines under 300 characters.")
+        with self.lock:
+            if doc is not None:
+                rec = self._doc(change, doc)
+                if section is not None:
+                    self._key(rec, section)
+            tx = _Tx(self, change, actor)
+            rev = tx.record("activity", doc, section, after=text)
+            self._commit(tx)
+            return {"ok": True, "rev": rev}
+
+    def ref_options(self, change: str, doc: str, section: str) -> list[dict]:
+        """The picker for an item_ref section or field: eligible ids with their text."""
+        with self.lock:
+            rec = self._doc(change, doc)
+            self._key(rec, section)
+            part = self.rules_of(rec).part(section) if rec["kind"] == "markdown" else None
+            ref = part.rule.get("item_ref") if part else None
+            if not ref:
+                raise DraftError("invalid", f"{self._heading(rec, section)} isn't a reference list.")
+            try:
+                target = self._doc(change, ref["doc"])
+            except DraftError:
+                target = None
+            if target is None or target["kind"] != "markdown" or "sections" not in ref:
+                found = self.resolver(change).document(ref["doc"])
+                ids = found.ids(ref.get("sections"), ref.get("ids")) if found else []
+                return [{"id": i, "text": "", "doc": ref["doc"], "section": None} for i in ids]
+            rules, rows = self.rules_of(target), self._sections(change, ref["doc"])
+            out = []
+            for key in ref["sections"]:
+                items = rules.section_items(key, rows[key]["content"]) if key in rows else []
+                for src in items or []:
+                    m = re.match(r"^\*\*([A-Z][A-Z0-9]*-[0-9]+)\*\*\s+(.*)$", src, re.S)
+                    if m:
+                        out.append({"id": m.group(1), "text": " ".join(m.group(2).split()),
+                                    "doc": ref["doc"], "section": key})
+            return out
+
     # ===================================================================== migration
     def migrate(self, change: str, stage: str) -> list[str]:
         """Move the stage's drafts to the current schema versions (06 § Schema versions):

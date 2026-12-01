@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 
 from ...bus import Bus, DocWritten, Pushed
 from ...config import Config
+from ...drafting import DraftStore
 from ...git import GitRemote, PushScope
 from ...identity import WorkloadBinding
 from ...notify import Notifier
@@ -88,6 +89,7 @@ class Controller:
             verify_cap=PriorityCap(cfg.limits.max_parallel_verifications),
             telemetry=telemetry or Telemetry.from_config(cfg))
         self.svc.docs.on_write.append(self._doc_written)   # projections follow the documents
+        self.drafts = DraftStore(conn, lock, assets.schemas)   # the drafting workspace's drafts
         if cfg.environment is not None:   # fail fast: every change would escalate on it
             Library.for_config(cfg, assets.schemas)
         self.version = 0                  # bumped on every visible change (UI streams)
