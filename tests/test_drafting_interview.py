@@ -350,3 +350,70 @@ def test_triggers_during_a_turn_fire_once_when_it_ends():
     # stages are independent
     w.turn_started(C, "intent")
     assert len(w.event(C, "requirements", "feedback", "H-1")) == 1
+
+
+# ------------------------------------------------------------------------------ publishing
+def test_publish_render_files_hashes_and_guard(iv):
+    from legion_orch.drafting.publish import check_render, publish_render, sha256
+    s, i, _ = iv
+    for k, v in sections_of(INTENT).items():
+        s.section_set(AGENT, C, "intent", k, v, None)
+    i.ask(AGENT, C, [playback()])
+    i.answer(USER, C, "Q-1", {"value": "yes"}, h(i, "Q-1"))
+    s.comment_start(USER, C, "intent", "why", "Is this right?", quote="month-end")
+    assert err(publish_render, s, i, C, "intent").code == "not_publishing"
+    s.set_stage(C, "intent", state="publishing")
+    files = publish_render(s, i, C, "intent")["files"]
+    paths = [f["path"] for f in files]
+    assert paths[0] == "tickets/explore/intent.md" and "tickets/explore/questions.md" in paths
+    assert {"tickets/explore/supporting/" + n for n in
+            ("interview.json", "decisions.md", "comments.md", "notes.md", "activity.md")} <= set(paths)
+    intent = files[0]["content"]
+    assert REG.get("intent").rules.validate(intent, resolver=s.resolver(C)) == []
+    assert "Is this right?" in next(f for f in files if f["path"].endswith("comments.md"))["content"]
+    act = next(f for f in files if f["path"].endswith("activity.md"))["content"]
+    assert "sam · Q-1 answered" in act and "Totals:" in act
+    render = s._stage(C, "intent")["render"]
+    attested = {f["path"]: sha256(f["content"]) for f in files}
+    assert check_render(render, attested) == []
+    attested["tickets/explore/intent.md"] = sha256(intent + "tampered")
+    assert check_render(render, attested) == ["tickets/explore/intent.md differs from the draft "
+                                              "that was finalised"]
+    del attested["tickets/explore/questions.md"]
+    assert len(check_render(render, attested)) == 2
+    assert check_render(None, {}) != []
+
+
+def test_feedback_goes_back_to_its_stage(iv):
+    from legion_orch.drafting.feedback import Feedback, render_feedback_md
+    s, i, _ = iv
+    published = []
+    fb = Feedback(s, publish=lambda c, p, content: published.append((p, content)))
+    intake = Actor.agent("intake", "intake")
+    md = render_feedback_md("intent", "intake", [{"text": "S-2 doesn't say who confirms.",
+                                                  "refs": ["S-2"]}, {"text": "No measure for O-2.",
+                                                                     "refs": ["O-2", "M-1"]}])
+    assert REG.get("feedback").rules.validate(md) == []
+    assert "(about M-1)" in md and "(about S-2)" not in md
+    # only to an earlier, accepted stage
+    s.open_stage(C, "requirements", "intake")
+    assert err(fb.raise_, intake, C, "intent", [{"text": "x"}]).code == "invalid"   # not accepted
+    s.set_stage(C, "intent", state="accepted")
+    assert err(fb.raise_, intake, C, "requirements", [{"text": "x"}]).code == "invalid"
+    assert err(fb.raise_, AGENT, C, "intent", [{"text": "x"}]).code == "agent_only"
+    out = fb.raise_(intake, C, "intent", [{"text": "S-2 doesn't say who confirms.", "refs": ["S-2"]}])
+    assert out["path"] == "tickets/intake/feedback/1.md" and published[0][0] == out["path"]
+    # the intent's agent (after the reopen) deals with it; the stage can't finish until then
+    s.set_stage(C, "intent", state="drafting", ticket_id="explore.2")
+    issues = [x["code"] for x in s.stage_check(C, "intent")["issues"]]
+    assert "feedback_open" in issues
+    assert fb.list(C, "intent")[0]["points"][0]["refs"] == ["S-2"]
+    assert err(fb.addressed, AGENT, C, out["path"], ["P-1"], "x").code == "stage_readonly"
+    explorer2 = Actor.agent("explorer", "explore.2")
+    assert err(fb.addressed, explorer2, C, out["path"], ["P-7"], "x").code == "invalid"
+    fb.addressed(explorer2, C, out["path"], ["P-1"], "Asked in the Interview: Q-1")
+    assert "feedback_open" not in [x["code"] for x in s.stage_check(C, "intent")["issues"]]
+    assert fb.list(C, status="addressed")[0]["points"][0]["note"] == "Asked in the Interview: Q-1"
+    # the controller records critic and sign-off feedback directly
+    fb.received(C, "intent", "H-0", "tickets/explore.2/feedback/h0-1.md", [{"text": "Too vague."}])
+    assert len(fb.list(C, "intent")) == 1

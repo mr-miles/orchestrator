@@ -363,3 +363,23 @@ def test_schema_change_migrates_at_stage_open(env, tmp_path):
 
 def test_registry_fixture_is_fresh():
     assert registry().get("intent").rules is not None
+
+
+def test_delta_spec_drafts_follow_the_requirements(env):
+    s, *_ = env
+    s.open_stage(C, "spec", "design")
+    planner = Actor.agent("planner", "design")
+    out = s.sync_delta_specs(C, [("REQ-1", "Match on arrival"), ("REQ-2", "Ask the budget holder")])
+    assert out["created"] == ["specs/REQ-1", "specs/REQ-2"]
+    assert s.read(C, "specs/REQ-1")["title"] == "REQ-1 — Match on arrival"
+    s.section_set(planner, C, "specs/REQ-2", "change", "Kept through a retirement.", None)
+    out = s.sync_delta_specs(C, [("REQ-1", "Match on arrival")])
+    assert out["removed"] == ["specs/REQ-2"]
+    assert err(s.read, C, "specs/REQ-2").code == "unknown_doc"
+    assert "specs/REQ-2" not in [d["doc"] for d in s.overview(C)["documents"]]
+    out = s.sync_delta_specs(C, [("REQ-1", "x"), ("REQ-2", "y"), ("REQ-3", "z")])
+    assert out == {"created": ["specs/REQ-3"], "removed": [], "restored": ["specs/REQ-2"]}
+    assert s.read(C, "specs/REQ-2", ["change"])["sections"][0]["content"] == \
+        "Kept through a retirement."
+    assert s.sync_delta_specs(C, [("REQ-1", "x"), ("REQ-2", "y"), ("REQ-3", "z")]) == {
+        "created": [], "removed": [], "restored": []}

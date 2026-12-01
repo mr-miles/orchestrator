@@ -317,6 +317,35 @@ class DraftStore:
             self._new_doc(tx, doc, stage, title)
             self._commit(tx)
 
+    def sync_delta_specs(self, change: str, live: list[tuple[str, str]]) -> dict:
+        """Delta-spec drafts follow the signed requirements (06 § Stages and documents): a draft
+        for each live ``(REQ-n, title)`` that has none, a tombstone for each whose requirement is
+        retired, and a tombstoned draft restored, content intact, when its requirement is back."""
+        with self.lock:
+            rows = self._q("SELECT doc, record FROM draft_docs WHERE change=? AND doc LIKE 'specs/%'",
+                           change)
+            have = {d: json.loads(r) | {"change": change} for d, r in rows}
+            want = {f"specs/{rid}": title for rid, title in live}
+            tx = _Tx(self, change, Actor("system", "controller"))
+            created, removed, restored = [], [], []
+            for doc, title in want.items():
+                rec = have.get(doc)
+                if rec is None:
+                    self._new_doc(tx, doc, "spec", f"{doc[6:]} — {title}")
+                    created.append(doc)
+                elif rec.get("deleted_rev") is not None:
+                    rev = tx.record("doc_restored", doc)
+                    tx.docs[doc] = rec | {"deleted_rev": None, "updated_rev": rev}
+                    restored.append(doc)
+            for doc, rec in have.items():
+                if doc not in want and rec.get("deleted_rev") is None:
+                    rev = tx.record("doc_deleted", doc, detail={"reason": "requirement retired"})
+                    tx.docs[doc] = rec | {"deleted_rev": rev, "updated_rev": rev}
+                    removed.append(doc)
+            if tx.records:
+                self._commit(tx)
+            return {"created": created, "removed": removed, "restored": restored}
+
     def _new_doc(self, tx: _Tx, doc: str, stage: str | None, title: str | None) -> None:
         name = self.doc_schemas(doc)
         sch = self.schemas.get(name)
