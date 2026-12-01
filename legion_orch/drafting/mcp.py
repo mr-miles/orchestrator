@@ -21,6 +21,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .descriptions import DESCRIPTIONS
+from .interview import Interview
 from .model import DRAFTING_ROLES, Actor, DraftError
 from .store import DraftStore
 
@@ -30,9 +31,12 @@ Everything the person sees from you goes through these tools; your text output i
 Refusals come back as {"ok": false, "error": {"code", "message", "data"}}: read the code and
 data, fix, resend."""
 
-SERVED = ("draft_overview", "draft_read", "draft_schema", "comments_list", "section_set",
-          "section_edit", "section_clear", "block_add", "block_retire", "block_retitle", "focus",
-          "notes_append", "comment_reply", "activity_post", "stage_check")
+DOC_TOOLS = ("draft_overview", "draft_read", "draft_schema", "comments_list", "section_set",
+             "section_edit", "section_clear", "block_add", "block_retire", "block_retitle",
+             "focus", "notes_append", "comment_reply", "activity_post", "stage_check")
+INTERVIEW_TOOLS = ("interview_read", "questions_ask", "question_revise", "question_withdraw",
+                   "question_incorporated", "question_link")
+SERVED = DOC_TOOLS + INTERVIEW_TOOLS
 # The gateway's allowlist for /drafting/mcp (${DRAFTING_TOOLS}) is generated from this list.
 DRAFTING_TOOLS = SERVED
 
@@ -40,7 +44,8 @@ DRAFTING_TOOLS = SERVED
 Caller = Callable[[Any], tuple[str, str, str, str] | None]
 
 
-def build_drafting_mcp(store: DraftStore, caller: Caller, middleware: list | None = None) -> MCPServer:
+def build_drafting_mcp(store: DraftStore, caller: Caller, middleware: list | None = None,
+                       interview: Interview | None = None) -> MCPServer:
     server = MCPServer("drafting", instructions=INSTRUCTIONS, middleware=middleware or [])
 
     def who(ctx: Context) -> tuple[str, Actor]:
@@ -74,6 +79,11 @@ def build_drafting_mcp(store: DraftStore, caller: Caller, middleware: list | Non
             out["since_last_turn"] = store.since(change, st["agent_seen_rev"] if st else 0)
             if st:
                 out["your_stage"] = st["stage"]
+            if interview is not None:
+                qs = interview.questions(change).values()
+                out["open_questions"] = sum(q["status"] == "open" for q in qs)
+                out["since_last_turn"]["answers"] = interview.answered_since(
+                    change, st["agent_seen_rev"] if st else 0)
             return out
         return call(ctx, run)
 
@@ -144,5 +154,34 @@ def build_drafting_mcp(store: DraftStore, caller: Caller, middleware: list | Non
     @tool("stage_check")
     async def stage_check(ctx: Context, stage: str) -> dict:
         return call(ctx, lambda change, _: store.stage_check(change, stage))
+
+    if interview is None:
+        return server
+
+    # -------------------------------------------------------------------- interview
+    @tool("interview_read")
+    async def interview_read(ctx: Context, stage: str | None = None, status: str | None = None) -> dict:
+        return call(ctx, lambda change, _: interview.read(change, stage, status))
+
+    @tool("questions_ask")
+    async def questions_ask(ctx: Context, questions: list[dict[str, Any]]) -> dict:
+        return call(ctx, lambda change, a: interview.ask(a, change, questions))
+
+    @tool("question_revise")
+    async def question_revise(ctx: Context, id: str, changes: dict[str, Any]) -> dict:
+        return call(ctx, lambda change, a: interview.revise(a, change, id, changes))
+
+    @tool("question_withdraw")
+    async def question_withdraw(ctx: Context, id: str, reason: str) -> dict:
+        return call(ctx, lambda change, a: interview.withdraw(a, change, id, reason))
+
+    @tool("question_incorporated")
+    async def question_incorporated(ctx: Context, id: str, sections: list[dict[str, str]]) -> dict:
+        return call(ctx, lambda change, a: interview.incorporated(a, change, id, sections))
+
+    @tool("question_link")
+    async def question_link(ctx: Context, id: str, sections: list[dict[str, str]],
+                            unlink: bool = False) -> dict:
+        return call(ctx, lambda change, a: interview.link(a, change, id, sections, unlink))
 
     return server
