@@ -16,7 +16,7 @@ class DraftChange:
     change_id: str
     rev: int
     at: datetime
-    actor: Actor               # {kind: agent, turn_id, call_id} | {kind: user, id}
+    actor: Actor               # {kind: agent, id: <role>, turn_id, call_id} | {kind: user, id} (06)
     doc: str
     section: str | None
     kind: str                  # see table
@@ -35,8 +35,11 @@ class DraftChange:
 | `question_asked`, `question_revised`, `question_withdrawn` | the agent changes the interview |
 | `question_answered`, `question_not_sure`, `question_reopened`, `question_out_of_scope` | the user answers |
 | `question_incorporated`, `question_linked` | links between sections and questions change |
+| `playback_invalidated` | a section changed after the play-back was asked or agreed (08) |
+| `feedback_received`, `feedback_addressed` | feedback on the stage arrives (03 § 7); the agent marks points dealt with |
+| `schema_migrated` | drafts moved to a new schema version (06) |
 | `comment_added`, `comment_replied`, `comment_resolved` | threads change |
-| `stage_mode_changed`, `stage_finalised`, `stage_published`, `stage_accepted`, `stage_rejected`, `stage_reopened`, `stage_needs_review` | stage lifecycle; `detail` holds published versions or the rejection reason |
+| `stage_mode_changed`, `stage_finalised`, `stage_published`, `stage_publish_failed`, `stage_accepted`, `stage_rejected`, `stage_reopened`, `stage_frozen`, `stage_unfrozen` | stage lifecycle (06 § Stage states); `detail` holds published versions, the new ticket id, the failure or the rejection reason |
 
 **Not logged:** locks and agent focus (in memory only, 06), reads, and refused writes (those are
 in Legion's run logs).
@@ -125,8 +128,11 @@ The drafting component keeps the agent's bookmark per stage, `agent_seen_rev`. A
   stage events (rejection reason, Reopen);
 - `draft_overview().since_last_turn` returns the same list on demand.
 
-`agent_seen_rev` advances when the turn starts. The agent should `draft_read(doc, since_rev=…)`
-before editing anything listed.
+Each wake records `wake_rev`, the workspace `rev` when the turn starts. `agent_seen_rev`
+advances to `wake_rev` only when Legion reports the turn **finished**. If the turn fails, it stays
+where it was, so the next wake lists the same records again and nothing the user did is skipped.
+Records between `wake_rev` and the end of the turn (the user kept editing) are listed at the next
+wake. The agent should `draft_read(doc, since_rev=…)` before editing anything listed.
 
 ## Published activity summary (Q61)
 

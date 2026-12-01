@@ -21,12 +21,14 @@ workspace** opens in the change's Drafts tab. They work through three stages wit
 At each stage the user chooses to **explore**, with the agent asking questions (grilling) and the
 document forming from the answers, or to have the agent **draft first** and then adjust. They can
 switch at any time. Either way, the agent **asks rather than assumes**: anything it doesn't know
-appears as a question with a recommended answer, linked from the section it affects.
+appears as a question linked from the section it affects, with a recommended answer only where
+something the user said supports one.
 
 The documents render beside the questions as they form. The user can edit any section in an
 editor that only allows what the schema permits, comment on any text, and see what the agent is
 working on right now. When a stage is complete they press **Finalise**. The documents are published
-into Legion, signed off, and the workflow continues.
+into Legion, signed off, and the workflow continues. If a sign-off, the reviewing critic or a later
+stage finds a problem, the stage comes back to them with the feedback, and the agent asks about it.
 
 ## Principles
 
@@ -50,7 +52,8 @@ into Legion, signed off, and the workflow continues.
 - Activity feed, change highlights, history and undo (10).
 - Extended schema format with valid/complete levels and the intent, requirements and
   delta-spec schemas (04, 05).
-- Legion integration: explorer role, H-0, drafting turns, publish (03).
+- Legion integration: explorer role, H-0, the drafting hold, drafting turns, publish, Reopen,
+  feedback between stages (03).
 
 ## Non-goals for v1
 

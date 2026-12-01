@@ -15,5 +15,9 @@
      "guidance": "What existing behaviour, data and callers keep working, and anything that doesn't."},
     {"key": "failure_modes", "heading": "Failure modes", "required": true, "format": "list", "author": "agent",
      "guidance": "What can go wrong at run time and what the system does then."}
+  ],
+  "completeness": [
+    {"rule": "has_doc", "for_each": {"doc": "requirements", "repeat": "REQ"}, "doc": "specs/{id}",
+     "message": "Every requirement needs a finished delta spec."}
   ]
 }

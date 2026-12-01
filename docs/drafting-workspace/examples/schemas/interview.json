@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The Interview: the design tree of questions for one change (08, Q37). Published per stage as supporting/interview.json. 'waiting' is derived from depends_on and is not stored.",
+  "description": "The Interview of one stage, as published in supporting/interview.json (08, Q37). In the drafts each question is a section validated against $defs/question. 'referenced' holds copies of earlier-stage questions that this stage's questions depend on, so depends_on resolves within the file.",
   "type": "object",
   "required": [
     "change_id",
@@ -16,6 +16,13 @@
       "items": {
         "$ref": "#/$defs/question"
       }
+    },
+    "referenced": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/question"
+      },
+      "description": "Earlier-stage questions named in depends_on, copied as they stood."
     }
   },
   "$defs": {
@@ -94,9 +101,49 @@
           "type": "object"
         },
         "other_text": {
-          "type": "string"
+          "type": "string",
+          "description": "The 'Something else…' text; only with value 'other' (or 'other' in values)."
+        },
+        "note": {
+          "type": "string",
+          "description": "The person's own words added to their answer."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "other_text"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "properties": {
+                  "value": {
+                    "const": "other"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              },
+              {
+                "properties": {
+                  "values": {
+                    "contains": {
+                      "const": "other"
+                    }
+                  }
+                },
+                "required": [
+                  "values"
+                ]
+              }
+            ]
+          }
+        }
+      ]
     },
     "sectionRef": {
       "type": "object",
@@ -237,7 +284,8 @@
               "type": "boolean"
             },
             "by": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^(user|agent):.+$"
             },
             "at": {
               "type": "string",
@@ -270,7 +318,7 @@
               "type": "string"
             }
           },
-          "description": "Who raised it. ref: the thread id (comment), the gate id (signoff: H-0, H-1, H-E1), or \"playback\"."
+          "description": "Who raised it. ref: the comment thread id (comment), the feedback document path (intake, planner, critic, signoff), or \"playback\"."
         },
         "asked_at": {
           "type": "string",
@@ -326,6 +374,84 @@
             "required": [
               "fields"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "confirm"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "recommendation": {
+                "properties": {
+                  "answer": {
+                    "properties": {
+                      "value": {
+                        "enum": [
+                          "yes",
+                          "no"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ]
+                  }
+                }
+              },
+              "answer": {
+                "properties": {
+                  "value": {
+                    "properties": {
+                      "value": {
+                        "enum": [
+                          "yes",
+                          "no"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "raised_by": {
+                "properties": {
+                  "ref": {
+                    "const": "playback"
+                  }
+                },
+                "required": [
+                  "ref"
+                ]
+              }
+            },
+            "required": [
+              "raised_by"
+            ]
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "confirm"
+              }
+            },
+            "not": {
+              "required": [
+                "recommendation"
+              ]
+            }
           }
         }
       ]

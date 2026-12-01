@@ -35,9 +35,12 @@ paths, schema names, JSON or markdown syntax. The only ids shown are item ids (`
 └──────────────┴─────────────────────────────────────┴───────────────────────┘
 ```
 
-- **Stage stepper** across the top: each stage with its state (not started, drafting, publishing,
-  waiting for sign-off, accepted, needs review) and, for the current stage, the **mode toggle**
-  (Explore / Draft first, Q55). Earlier stages open read-only with a **Reopen** button (Q56). Once delivery has started it is replaced by "Delivery has started: start a new change to change this" (D1).
+- **Stage stepper** across the top: each stage with its state (06 § Stage states: not started,
+  drafting, publishing, waiting for sign-off, accepted, on hold while an earlier stage is
+  revised) and a **Needs review** marker, and for the current stage the **mode toggle** (Explore
+  / Draft first, Q55). Accepted stages open read-only with a **Reopen** button (Q56). Once
+  delivery has started it is replaced by "Delivery has started: start a new change to change
+  this" (D1).
 - **Documents list** for the selected stage, each with a progress bar; read-only documents marked
   "view only"; the Interview with its open count; Notes.
 - **Document panel** in the middle.
@@ -61,9 +64,11 @@ agent** toggle, and History (10).
 
 **Footer:** **Finalise** for the stage, enabled only when the stage is complete and the play-back
 is agreed (08). When disabled, it lists what's blocking, in plain words ("2 questions still open",
-"REQ-3 needs a priority", "Outcome O-4 has no requirement yet") (Q32). After Finalise:
-"Publishing…", then "Waiting for sign-off by a decision owner", then "Accepted" or "Sent back:
-<reason>" with the follow-up questions.
+"REQ-3 needs a priority", "Outcome O-4 has no requirement yet", "1 point from the sign-off to
+deal with") (Q32). After Finalise: "Publishing…", then "Waiting for your sign-off" (H-0, signed
+by the requester) or "Waiting for sign-off by a decision owner" (H-1, H-E1; for the spec stage
+"Being reviewed" first), then "Accepted" or "Sent back: <reason>" with the follow-up questions. If
+publishing fails, the bar says so in plain words and Finalise is available again (06).
 
 ## Editors: schema-restricted, no raw markdown (Q8, Q62)
 
@@ -85,9 +90,10 @@ refuses, appear inline in plain words; never codes.
 
 ## Locks (QL1)
 
-- Opening an editor takes the section's lock. The section shows "You're editing" to the user and
-  "<Name> is editing" to anyone else; the browser renews the lock every 30 s. The lock is released
-  on Save or Cancel, or expires 2 minutes after the last renewal.
+- Opening an editor takes the section's lock for this tab. The section shows "You're editing";
+  in another tab of the same user it shows "You're editing this in another tab" and the editor
+  won't open there. The tab renews the lock every 30 s. The lock is released on Save or Cancel,
+  or expires 2 minutes after the last renewal.
 - When the agent has focus on a section: a soft pulsing marker and "Agent is writing here…".
   The user can still open the editor; the lock then stops the agent's next write.
 - If the section changed before the lock was taken: a banner "The agent just changed this
@@ -99,6 +105,17 @@ refuses, appear inline in plain words; never codes.
 `risk`, `oracle`, `environment` and `tickets` are rendered as readable summaries, never JSON. For
 example, the twelve risk signals appear as a short list of plain sentences with a level each, and
 tickets as a numbered plan. They can be commented on but not edited; the agent makes changes.
+
+## Feedback and the play-back
+
+- **Feedback** on a stage (from a later agent, the critic or a sign-off, 03 § 7) appears at the
+  top of the Interview as a short card: who it's from, its points in plain words, and for each
+  point what the agent did ("Asked you: Q-14", "Changed S-2"). When feedback reopens an accepted
+  stage, the stepper jumps to it with a banner: "The requirements agent found something to
+  settle in the intent."
+- The **play-back** question is shown last in Open now, with Yes / No and no pre-selection.
+  When the documents change after it was asked or agreed, the card is replaced by "The documents
+  changed: the agent will check them with you again" (08).
 
 ## Comments (Q16, Q25)
 

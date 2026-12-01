@@ -14,7 +14,7 @@ intent.md ──(O-, S-, IN- ids)──▶ requirements.md (REQ-n · From) ─�
      └── sources ◀── selection.json (design-review only)
 ```
 
-## Intent (`tickets/intent/intent.md`, schema `intent`)
+## Intent (`tickets/explore/intent.md`, schema `intent`)
 
 A structured version of the change description (Q46, QI2). It is **problem definition, not solution
 specification** (T1): it records what the person knows (the problem, who it affects, outcomes,
@@ -65,7 +65,7 @@ Must
 | From | list, required, `item_ref → intent (outcomes, scenarios, in_scope)` | why this requirement exists |
 | Priority | choice `Must` / `Should` / `Could`, required | |
 | Notes | prose, optional | |
-| Deferred (fixed section, after the blocks) | list, optional, `item_ref → intent (outcomes, scenarios, in_scope)` | items consciously not covered; each needs a ` — reason` note |
+| Deferred (fixed section, `after_repeat: true`) | list, optional, `item_ref → intent (outcomes, scenarios, in_scope)` | items consciously not covered; each needs a ` — reason` note |
 
 Completeness rule `covers`: every outcome, scenario and in-scope item of the intent is cited by
 some requirement's **From** or listed under **Deferred** (QI3).
@@ -96,6 +96,10 @@ covers (D2):
 
 The user can comment on every agent-authored section (Q59).
 
+Completeness rule `has_doc` (04): every live requirement of the signed requirements has a
+finished delta spec. The drafting component creates the delta-spec drafts (06 § Stages and
+documents); this rule makes sure none is left empty.
+
 ## Delta spec (`tickets/design/specs/REQ-n.md`, schema `delta-spec`)
 
 One per requirement. The file name ties it to its `REQ-n` (Q51). Legion's three required headings
@@ -116,12 +120,34 @@ choice.
 ## Oracle, environment, tickets
 
 Unchanged Legion JSON schemas. Written by the planner; read-only to the user with comments (Q59).
+As drafts, each is one JSON section validated with its JSON Schema on every write (06).
 
 ## Interview (`tickets/<ticket>/supporting/interview.json`, schema `interview`)
 
 A JSON Schema document: the questions of a stage with recommendations, answers, dependencies and
 section links. The model is in 08, the schema is `examples/schemas/interview.json`. A
 `questions.md` checklist is generated from it at publish, so Legion's G-I3 holds (Q37).
+
+- In the drafts, each question is validated against `$defs/question` alone, plus the
+  cross-question rules in 08.
+- The published file holds the stage's `questions`, and under `referenced` a copy of every
+  earlier-stage question they depend on, so `depends_on` resolves within the file.
+
+## Feedback (`tickets/<ticket>/feedback/<n>.md`, schema `feedback`)
+
+What a later agent, the critic or a sign-off found in a stage (03 § 7). Written into the store by
+the drafting component or the controller, never edited afterwards. Its agent records progress in
+the drafts (`draft_feedback`); the addressed notes are published with the stage's next version in
+`supporting/decisions.md`.
+
+| Section | Key | Required | Format | Notes |
+|---------|-----|----------|--------|-------|
+| Stage | `stage` | yes | choice `intent` / `requirements` / `spec` | the stage it concerns |
+| From | `from` | yes | choice `intake` / `planner` / `critic` / `H-0` / `H-1` / `H-E1` | |
+| Points | `points` | yes | list, `P-n` | one problem each, in plain words, naming the item ids it concerns |
+| Source | `source` | no | prose | e.g. the critique document it was taken from |
+
+The exact rule file is `examples/schemas/feedback.json`.
 
 ## Supporting documents
 
@@ -135,6 +161,7 @@ Additions to `assets/schemas/bindings.yaml`, placed before the catch-alls:
 ```yaml
 - {pattern: "tickets/*/intent.md", schema: intent}
 - {pattern: "tickets/*/supporting/interview.json", schema: interview}
+- {pattern: "tickets/*/feedback/*.md", schema: feedback}
 - {pattern: "tickets/*/supporting/*.md", schema: markdown}
 - {pattern: "tickets/*/spec.md", schema: spec}          # was markdown
 # requirements.md and specs/REQ-*.md keep their bindings; their schemas are extended
