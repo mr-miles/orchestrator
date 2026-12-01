@@ -18,6 +18,8 @@ hooks:
 stale:                              # a finished ticket whose approved input is revised (a replan's
   controller:provision: redo        # new design, signed off): a new instance after the revision –
   agent:oracle: redo                # or, every type not named, it stands (builds' code is committed:
+  agent:intake: redo                # (a reopened intent, re-signed with changes: the requirements
+  agent:planner: redo               # and the spec are redone, on their drafts)
                                     # a replan adds builds; the baseline is a snapshot before them)
 
 criteria:                           # per criterion type: may a decision owner waive a failure?

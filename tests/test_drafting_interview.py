@@ -417,3 +417,80 @@ def test_feedback_goes_back_to_its_stage(iv):
     # the controller records critic and sign-off feedback directly
     fb.received(C, "intent", "H-0", "tickets/explore.2/feedback/h0-1.md", [{"text": "Too vague."}])
     assert len(fb.list(C, "intent")) == 1
+
+
+# ------------------------------------------------------------------- drafting turns (wiring)
+class _FakeCtl:
+    """What DraftingTurns needs: changes with drafting_turn, the drafts, spawn, stopping."""
+    def __init__(self, store, results):
+        import asyncio
+        self.drafts, self.stopping, self.tasks = store, asyncio.Event(), []
+        self.calls, self.results = [], list(results)
+        ctl = self
+
+        class CE:
+            async def drafting_turn(self, stage, reasons):
+                ctl.calls.append((stage, reasons))
+                gate = ctl.results.pop(0)
+                if callable(gate):
+                    return await gate()
+                return gate
+        self.changes = {C: CE()}
+
+    def spawn(self, coro):
+        import asyncio
+        t = asyncio.ensure_future(coro)
+        self.tasks.append(t)
+        return t
+
+
+@pytest.mark.anyio
+async def test_wakes_become_turns_and_seen_moves_only_when_a_turn_finishes(iv):
+    import asyncio
+
+    from legion_orch.drafting.turns import DraftingTurns
+    s, i, _ = iv
+    release = asyncio.Event()
+
+    async def slow():
+        await release.wait()
+        return True
+    ctl = _FakeCtl(s, [slow, True, False, True])
+    t = DraftingTurns(ctl, clock=lambda: 0.0, retry_s=0)
+    t.event(C, "intent", "stage_opened")                 # turn 1 starts (and waits)
+    await asyncio.sleep(0)
+    s.section_set(USER, C, "intent", "why", "Theirs.", None)
+    t.event(C, "intent", "comment", "c-1")               # during the turn: joins the next
+    t.event(C, "intent", "mode", "draft_first")
+    assert ctl.calls == [("intent", "stage_opened")]
+    release.set()
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert ctl.calls[1] == ("intent", "comment: c-1; mode: draft_first")
+    assert s._stage(C, "intent")["agent_seen_rev"] > 0
+    seen = s._stage(C, "intent")["agent_seen_rev"]
+    t.event(C, "intent", "done_for_now")                 # turn 3 fails: seen stays, one retry
+    for _ in range(40):
+        await asyncio.sleep(0)
+    assert [c[1] for c in ctl.calls[2:]] == ["done_for_now", "retry"]
+    assert t.turns[2][3] is False and t.turns[3][3] is True
+    assert s._stage(C, "intent")["agent_seen_rev"] >= seen
+    await asyncio.gather(*ctl.tasks)
+
+
+@pytest.mark.anyio
+async def test_nothing_to_do_is_not_retried_and_disabled_turns_drop_events(iv):
+    import asyncio
+
+    from legion_orch.drafting.turns import DraftingTurns
+    s, i, _ = iv
+    ctl = _FakeCtl(s, [None])
+    t = DraftingTurns(ctl, clock=lambda: 0.0, retry_s=0)
+    t.event(C, "intent", "comment", "c-1")
+    for _ in range(10):
+        await asyncio.sleep(0)
+    assert len(ctl.calls) == 1 and t.turns[0][3] is None
+    t.enabled = False
+    t.event(C, "intent", "comment", "c-2")
+    await asyncio.sleep(0)
+    assert len(ctl.calls) == 1

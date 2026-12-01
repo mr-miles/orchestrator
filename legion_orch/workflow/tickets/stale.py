@@ -123,6 +123,7 @@ def renewal(t: Mapping[str, Ticket], x: Ticket, into: str, group: int, taken: se
                                          "since": "", "waiting": None}))
     fresh = Ticket(id=nid, type=x.type, goal=x.goal, labels=list(x.labels),
                    inputs=list(x.inputs), work=dict(x.work), limit=x.limit, keep=x.keep,
+                   drafting=x.drafting,
                    findings=list(findings), criteria=[c.id for c in tree])
     return Add(fresh, into, group, new_group=True, tree=tree)
 

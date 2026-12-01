@@ -363,6 +363,60 @@ class ChangeEngine(ChangeCore):
         """The drafting workspace's link (legion_orch.drafting.link), or None."""
         return self.svc.drafting
 
+    async def reopen_stage(self, stage: str, reason: str = "") -> ActionResult:
+        """Reopen an accepted stage (03 § 6): a replan adds a new instance of its drafting ticket
+        (``explore.2``) – with a fresh sign-off – before the change's next unfinished group; later
+        stages freeze until it is signed again. Refused once delivery has started (D1)."""
+        from ...drafting import DraftError
+        from ..tickets import Status as S
+        from ..tickets import stale
+        from ..tickets.rules import Replan
+        link = self.svc.drafting
+        if link is None:
+            raise WorkflowError("drafting isn't set up")
+        st = link.store._stage(self.cid, stage)
+        if st["state"] != "accepted":
+            raise DraftError("stage_readonly", f"Only an accepted stage can be reopened; the "
+                                               f"{stage} stage is {st['state'].replace('_', ' ')}.")
+        t = self.tickets.t
+        under = [x for x in t.values() if x.parent == "delivery"] if "delivery" in t else []
+        while under:
+            if any(x.status != S.PENDING for x in under):
+                raise DraftError("delivery_started", "Delivery has started: start a new change "
+                                                     "to change this.")
+            under = [x for x in t.values() if x.parent in {u.id for u in under}]
+        root = self.tickets.root
+        group = next((i for i, g in enumerate(root.subtasks)
+                      if any(t[m].status not in (S.PASSED, S.CANCELLED) for m in g)),
+                     len(root.subtasks))
+        add = stale.renewal(t, t[st["ticket_id"]], root.id, group, set(t),
+                            findings=[reason] if reason else [])
+        async with self.lock:
+            link.freeze_after(self.cid, stage)
+            self.event("drafting", f"the {stage} stage reopened: {add.ticket.id}"
+                       + (f" ({reason})" if reason else ""), add.ticket.id)
+            self.save()
+        try:
+            await self._flow.runner.replan_when_quiet(Replan(add=[add]))
+        except Exception:
+            async with self.lock:
+                link.unfreeze_after(self.cid, stage)
+                self.save()
+            raise
+        return ActionResult(note=f"{stage}: reopened as {add.ticket.id}", status=None)
+
+    async def drafting_turn(self, stage: str, reasons: str) -> bool | None:
+        """A drafting turn of the stage's agent (03 § 4): whether it ended cleanly; None when
+        the stage's ticket isn't held in ``drafting`` (nothing to do)."""
+        link = self.svc.drafting
+        st = link.store._stage(self.cid, stage) if link is not None else None
+        x = self.tickets.t.get(st["ticket_id"]) if st and st["ticket_id"] else None
+        if x is None or x.status != "drafting" or st["state"] != "drafting":
+            return None
+        role = x.type.split(":", 1)[1]
+        return await self._agent_runner.drafting_turn(x.id, role, stage, st["mode"] or "explore",
+                                                      reasons)
+
     async def finalise_stage(self, stage: str) -> ActionResult:
         """The user finalised a drafting stage: it freezes, and its ticket's publish run starts
         (03 § 2, 06 § Publishing)."""
@@ -373,7 +427,9 @@ class ChangeEngine(ChangeCore):
             tid = link.finalisable(self.cid, stage)
             self.save()
         try:
-            await self._flow.runner.finalise(tid)
+            role = self.tickets.t[tid].type.split(":", 1)[1]
+            async with self._agent_runner.turn_lock(tid, role):   # after any drafting turn
+                await self._flow.runner.finalise(tid)
         except Exception:
             async with self.lock:
                 link.unfreeze(self.cid, stage)

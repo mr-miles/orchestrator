@@ -144,7 +144,9 @@
   ]
  ],
  "stale": {
+  "agent:intake": "redo",
   "agent:oracle": "redo",
+  "agent:planner": "redo",
   "controller:provision": "redo"
  },
  "start_ids": [

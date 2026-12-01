@@ -26,7 +26,7 @@ STATUS = {"conflict": 409, "section_locked": 409, "find_none": 409, "find_ambigu
           "stage_readonly": 409, "stage_publishing": 409, "stage_frozen": 409,
           "unknown_question": 404, "question_settled": 409, "question_open": 409,
           "no_recommendation": 409, "not_agreeable": 409, "linked": 409,
-          "stage_incomplete": 409}
+          "stage_incomplete": 409, "delivery_started": 409, "unknown_feedback": 404}
 
 BASE = "/api/changes/{cid}/drafts"
 
@@ -37,7 +37,9 @@ def user(body: dict) -> Actor:
 
 def drafting_routes(store: DraftStore, api: Callable, interview: Interview | None = None,
                     on_wake: Callable[[str, str, str, str | None], None] | None = None,
-                    finalise: Callable[[str, str], Awaitable[Any]] | None = None) -> list[Route]:
+                    finalise: Callable[[str, str], Awaitable[Any]] | None = None,
+                    reopen: Callable[[str, str, str], Awaitable[Any]] | None = None,
+                    feedback: Any = None) -> list[Route]:
     """``on_wake(change, stage, trigger, detail)`` feeds the wake scheduler (08);
     ``finalise(change, stage)`` freezes a complete stage and starts its publish run (06)."""
     wake = on_wake or (lambda *a: None)
@@ -114,17 +116,30 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
         return store.block_retitle(user(body), cid(request), p(request, "doc"), p(request, "block"),
                                    str(body.get("title") or ""))
 
+    def stage_of_doc(change: str, doc: str) -> str | None:
+        rec = store._doc(change, doc)
+        if rec["stage"]:
+            return rec["stage"]
+        live = [s["stage"] for s in store.overview(change)["stages"] if s["state"] == "drafting"]
+        return live[-1] if live else None
+
     @api(write=True)
     async def comment(request: Request, body: dict):
-        return store.comment_start(user(body), cid(request), str(body.get("doc") or ""),
-                                   str(body.get("section") or ""), str(body.get("text") or ""),
-                                   quote=body.get("quote"), prefix=body.get("prefix"),
-                                   suffix=body.get("suffix"))
+        out = store.comment_start(user(body), cid(request), str(body.get("doc") or ""),
+                                  str(body.get("section") or ""), str(body.get("text") or ""),
+                                  quote=body.get("quote"), prefix=body.get("prefix"),
+                                  suffix=body.get("suffix"))
+        if st := stage_of_doc(cid(request), out["thread"]["doc"]):
+            wake(cid(request), st, "comment", out["thread"]["thread"])
+        return out
 
     @api(write=True)
     async def reply(request: Request, body: dict):
-        return store.comment_reply(user(body), cid(request), p(request, "thread"),
-                                   str(body.get("text") or ""))
+        out = store.comment_reply(user(body), cid(request), p(request, "thread"),
+                                  str(body.get("text") or ""))
+        if st := stage_of_doc(cid(request), out["thread"]["doc"]):
+            wake(cid(request), st, "comment", out["thread"]["thread"])
+        return out
 
     @api(write=True)
     async def resolve(request: Request, body: dict):
@@ -133,7 +148,9 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
 
     @api(write=True)
     async def mode(request: Request, body: dict):
-        return store.set_mode(user(body), cid(request), p(request, "stage"), str(body.get("mode") or ""))
+        out = store.set_mode(user(body), cid(request), p(request, "stage"), str(body.get("mode") or ""))
+        wake(cid(request), p(request, "stage"), "mode", out["mode"])
+        return out
 
     # ----------------------------------------------------------------------- interview
     def q_stage(request: Request) -> str:
@@ -205,6 +222,20 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
         out = await finalise(cid(request), p(request, "stage"))
         return out.model_dump(mode="json", exclude_none=True) if hasattr(out, "model_dump") else out
 
+    @api(write=True)
+    async def reopen_stage(request: Request, body: dict):
+        if reopen is None:
+            raise DraftError("unavailable", "Reopen isn't available here.")
+        out = await reopen(cid(request), p(request, "stage"), str(body.get("reason") or ""))
+        return out.model_dump(mode="json", exclude_none=True) if hasattr(out, "model_dump") else out
+
+    @api()
+    async def feedback_list(request: Request):
+        if feedback is None:
+            return {"feedback": []}
+        q = request.query_params
+        return {"feedback": feedback.list(cid(request), q.get("stage"), q.get("status", "open"))}
+
     d = BASE + "/docs/{doc:path}"
     interview_routes = [] if interview is None else [
         Route(BASE + "/interview", interview_read),
@@ -234,4 +265,6 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
         Route(BASE + "/history", history),
         Route(BASE + "/stages/{stage}/mode", mode, methods=["POST"]),
         Route(BASE + "/stages/{stage}/finalise", finalise_stage, methods=["POST"]),
+        Route(BASE + "/stages/{stage}/reopen", reopen_stage, methods=["POST"]),
+        Route(BASE + "/feedback", feedback_list),
     ]

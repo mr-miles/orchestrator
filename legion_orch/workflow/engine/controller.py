@@ -13,6 +13,7 @@ from ...config import Config
 from ...drafting import DraftStore, Interview
 from ...drafting.feedback import Feedback
 from ...drafting.link import DraftingLink
+from ...drafting.turns import DraftingTurns
 from ...git import GitRemote, PushScope
 from ...identity import WorkloadBinding
 from ...notify import Notifier
@@ -105,6 +106,12 @@ class Controller:
                 return docs.write(f"changes/{cid}/{path}", content, author="controller",
                                   role="controller")
             self.svc.drafting = DraftingLink(self.drafts, self.interview, self.feedback, write)
+        # drafting turns, as the wake scheduler decides (03 § 4)
+        self.drafting_turns = DraftingTurns(self)
+        if self.svc.drafting is not None:
+            self.svc.drafting.on_event = self.drafting_turns.event
+            self.feedback.publish = self._feedback_raised
+
         if cfg.environment is not None:   # fail fast: every change would escalate on it
             Library.for_config(cfg, assets.schemas)
         self.version = 0                  # bumped on every visible change (UI streams)
@@ -116,6 +123,14 @@ class Controller:
         self.notifier = Notifier(cfg.notify, cfg.project, cfg.decision_owners, self.spawn,
                                  self._notified)
         self.a2a = None                     # the A2A transport (server/a2a.py), once it is up
+
+    def _feedback_raised(self, cid: str, path: str, content: str) -> None:
+        """A later stage's agent raised feedback on an earlier, accepted stage (03 § 7): it is
+        stored, and that stage reopens (a replan) to take it to the person."""
+        self.svc.docs.write(f"changes/{cid}/{path}", content, author="drafting", role="controller")
+        stage = content.split("## Stage\n\n", 1)[1].split("\n", 1)[0]
+        ce = self.changes[cid]
+        self.spawn(ce.reopen_stage(stage, f"feedback: {path}"))
 
     def _doc_written(self, meta) -> None:
         """A change's document has a new version: tell the change (its projections)."""
@@ -246,6 +261,7 @@ class Controller:
             for ce in self.changes.values():
                 ce.recover()
         self._loop_task = asyncio.create_task(self._remind())
+        self.spawn(self.drafting_turns.loop())
 
     async def adopt_sandboxes(self) -> None:
         """After :meth:`load`: each change's sandboxes as the gateway lists them (those labelled

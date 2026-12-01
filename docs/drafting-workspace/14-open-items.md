@@ -53,6 +53,30 @@ These were checked against `mr-miles/orchestrator` at `842e559`. The results are
 | m6 | Play-back not invalidated; included in Agree all; H-0 wording | play-back goes stale on any change, has no recommendation, never in Agree all; "Waiting for your sign-off" | 08, 09 |
 | P1–P3 | Plan ordering and missing milestones | plan reworked | 13 |
 
+## Built (Dec 2026)
+
+M1–M4 are built on local branches of the orchestrator clone (`feat/drafting-m1-schema` …
+`feat/drafting-m4-integration`), each part committed with the whole suite passing (unit,
+scenario, e2e and acceptance). Where the build had to differ from this spec, it says why:
+
+| # | Where | What the build does | Why |
+|---|-------|---------------------|-----|
+| B-1 | 13 M1 | The rule files stayed in `examples/schemas/` until M4 bound them | `legion-orch check` refuses schema files nothing references |
+| B-2 | 03 § 5, skill § 9, 07 | A refused `docs_write` in a publish run: post it with `progress()` and end the turn | Legion's reports are only `DONE` or `BLOCKED`; there is no `FAILED` |
+| B-3 | 08 (Q65) | `assets/skills/grilling.md`: frontmatter trimmed to `description`; licence in `assets/third_party/` | Legion's skill loader allows only `description`, and only `.md` files in `skills/` |
+| B-4 | 03 § 6 | The reopened ticket (`explore.2`) is added under the change's root, before its next unfinished group, not under the passed `intent` group | Legion never adds tickets under a passed ticket |
+| B-5 | 03 § 6 | Without a replan's changed version (or when the later stage was still drafting), nothing is redone: the later stage thaws with `needs_review` | the stale rules redo only passed tickets |
+| B-6 | 03 § 5 | G-PR1 runs for every drafting ticket's report, in the engine, not per role | one place; every drafting role needs it |
+| B-7 | 04 | A publish run's own documents resolve before the signed ones (a layered resolver) | the overview's `has_doc` needs the delta specs written moments earlier in the same run |
+| B-8 | 06 | A stage being reopened carries `reopening` until its new ticket opens | otherwise the later stages thawed at once |
+| B-9 | 03 § 7 | Feedback after delivery has started is refused rather than escalated | intake and the planner have finished by then; nothing raises it |
+| B-10 | 13 | M4 landed in four parts: drafting-side pieces; the intent stage; requirements and spec; turns, gateway, Reopen, feedback relaunch, attention | each part green on its own |
+| B-11 | tests | The scenario harness drafts and finalises requirements and spec as they open (as person and agent would), so existing tests read as before; rework tests now assert the R1 semantics (a fresh count, feedback) | 159 tests drive the default workflow |
+| B-12 | acceptance | The design-review acceptance criteria were updated where this spec decided otherwise: G-DR4 retired (QR2d), intake and planner skills gained `drafting-protocol` and `grilling`; the default workflow's golden files regenerated for the intent group | decided behaviour, not regressions |
+
+Not built yet: M5 (events and UI), M6 (history and undo), M7 (scripted agent sessions). The
+interview harness has not been re-run against the round-2 skill or this review's additions.
+
 ## Confirm while building
 
 8. **Markdown round-trip.** The rich editor's serialiser must produce exactly the canonical

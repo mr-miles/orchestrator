@@ -185,6 +185,7 @@ async def test_a_restart_resumes_the_trace_and_finishes(tmp_path, exp, flows):
     ctl = Controller(f.cfg, runner=f.runner, builder=f.builder,
                      telemetry=Telemetry.for_exporter(exp2))
     f._auto_drafting(ctl)
+    ctl.drafting_turns.enabled = False
     f.ctls.append(ctl)
     ctl.load()
     await ctl.adopt_sandboxes()

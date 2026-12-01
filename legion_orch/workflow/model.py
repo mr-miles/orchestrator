@@ -301,6 +301,7 @@ class Run(Record):
     # an A2A turn of the role's agent before its work started (it answered a message): not one
     # of the node's runs, it never reports; the role's run continues its sandbox and session
     consult: bool = False
+    drafting: bool = False                # (a consult) a drafting turn: full tools, both MCP servers
     verification_requests: int = 0        # verifications it asked for (MCP), against its limit
     # its A2A task (the orchestrator's, id = the run id): the rendered assignment is its first
     # message (the prompt pin covers it), the orchestrator's asks-again follow it, the agent's

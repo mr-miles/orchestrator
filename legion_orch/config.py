@@ -236,9 +236,9 @@ class IdentityConfig(Section):
 # a paused workflow and agents' questions (A2A ask_human), and the
 # inbox's ended changes and retrospective reports.
 ATTENTION_KINDS = ("gate", "escalation", "paused", "question", "change_ended",
-                   "retrospective")
+                   "retrospective", "draft")
 AttentionKind = Literal["gate", "escalation", "paused", "question", "change_ended",
-                        "retrospective"]
+                        "retrospective", "draft"]
 
 
 class NotifySink(Section):
