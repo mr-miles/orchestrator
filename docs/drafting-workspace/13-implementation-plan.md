@@ -17,16 +17,18 @@ and the G-DR4 retirement land with them.
   levels, validation of the written sections only, and `ref_stale`. Legacy keys still work.
 - Parse with `markdown-it-py` (+ tables); issues are structured, with plain-language messages.
 - The resolver interface, with the store's implementation over the **signed pointers** (04).
-- Add `intent.json`, `requirements.json`, `delta-spec.json`, `spec.json`, `feedback.json` and
-  `interview.json` (JSON Schema) to `assets/schemas/`, **not yet bound**. `bindings.yaml` changes
-  in M4.
+- The rule files stay in `docs/drafting-workspace/examples/schemas/` until M4. Legion's asset
+  check (`legion-orch check`) refuses schema files that no binding or role references, so they
+  can't sit in `assets/schemas/` unbound. The tests load them into a registry over Legion's
+  assets, with the stricter `requirements` and `delta-spec` replacing the loose ones. M4 moves them
+  into `assets/schemas/` and binds them in one change.
 
 **Accept when:**
 - unit tests cover every issue code in 04
 - the `examples/` documents validate, and mutated copies fail with the expected codes
 - deleting a cited AC is accepted and leaves `ref_stale` on the citing section
 - the store's resolver ignores an unsigned later version
-- existing schemas and e2e tests are unaffected (nothing new is bound yet).
+- `assets/`, `legion-orch check` and the existing tests are unaffected.
 
 ## M2 — Drafting store, tools and locks
 
@@ -96,7 +98,8 @@ and the G-DR4 retirement land with them.
 - **Feedback** (03 § 7): `feedback_raise`, `feedback_list`, `feedback_addressed`; the controller's
   feedback documents for critic rework and rejections; relaunching the target stage.
 - **Delta-spec sync** at spec-stage start and return.
-- **Bindings and G-DR4:** bind the new schemas (05) and retire G-DR4 (`roles/intake.py`,
+- **Bindings and G-DR4:** move the new rule files into `assets/schemas/`, bind them (05), pass
+  the `SignedResolver` on every store write of a bound structured document, and retire G-DR4 (`roles/intake.py`,
   `guards/design.py`) in the same change, so the stricter requirements schema arrives together
   with the intent it cites and the design-review coverage check moves into the intent.
 - **Attention items** (03 § 9).

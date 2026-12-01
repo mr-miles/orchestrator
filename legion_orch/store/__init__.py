@@ -13,7 +13,9 @@ from .docstore import (
     VersionConflict,
     now_iso,
 )
+from .mdrules import Issue, LayeredResolver, MapResolver, Resolved, SignedResolver
 from .schemas import Schema, SchemaError, SchemaRegistry
 
 __all__ = ["DocCheck", "DocMeta", "DocStore", "DocStoreError", "DocVersion", "SchemaViolation",
-           "VersionConflict", "now_iso", "Schema", "SchemaError", "SchemaRegistry"]
+           "VersionConflict", "now_iso", "Schema", "SchemaError", "SchemaRegistry",
+           "Issue", "LayeredResolver", "MapResolver", "Resolved", "SignedResolver"]
