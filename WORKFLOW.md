@@ -625,6 +625,14 @@ critic's REWORK and a rejected sign-off's reason become feedback for their stage
 `feedback` document in the store; the stage it concerns is relaunched, and it can't be finalised
 while a point is open.
 
+**The Drafts tab.** The person drafts in the change's **Drafts** tab (and finds every change
+with an active draft under Workloads → **Drafts**): the stage stepper, the stage's documents in
+schema order, editors generated from each section's rule – no markdown, ids as chips, references
+picked from a list, the controller turning the editor's value into canonical markdown – the
+Interview, comments and the agent's activity. It follows the change's event stream: drafting
+events carry ids (`<epoch>:<seq>`), a reconnect replays what it missed from a ring of the last
+1 000, and a restart (another epoch) or a gap gets a fresh `drafts_snapshot`.
+
 * **Guards:** G-PR1 – every file `publish_render` rendered is attested, each with exactly the
   rendered content (the person signs what they finalised).
 * **Inputs/context:** the goal; the selection (`design-review`)  **Outputs:** `intent` (the

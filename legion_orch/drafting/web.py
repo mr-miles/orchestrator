@@ -5,7 +5,9 @@ the browser tab's ``client_id``. Reads are open, as for the rest of the operator
 through the operator app's checks (``api(write=True)``). Under Legion's trust model the
 approver name is a record of who acted, not access control (spec 03 § 8).
 
-Events (SSE) come in M5; interview, Finalise, Reopen and undo with their milestones.
+Editors exchange structured values, never markdown: ``GET …/sections/{section}/editor`` gives the
+section's value and rule, and a save may send ``editor`` instead of ``content`` (editor.py). Events
+go on the change stream (events.py); undo comes with M6.
 """
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.routing import Route
 
+from . import editor as ed
 from .interview import Interview
 from .model import Actor, DraftError
 from .store import DraftStore
@@ -26,7 +29,8 @@ STATUS = {"conflict": 409, "section_locked": 409, "find_none": 409, "find_ambigu
           "stage_readonly": 409, "stage_publishing": 409, "stage_frozen": 409,
           "unknown_question": 404, "question_settled": 409, "question_open": 409,
           "no_recommendation": 409, "not_agreeable": 409, "linked": 409,
-          "stage_incomplete": 409, "delivery_started": 409, "unknown_feedback": 404}
+          "stage_incomplete": 409, "delivery_started": 409, "unknown_feedback": 404,
+          "not_editable": 403}
 
 BASE = "/api/changes/{cid}/drafts"
 
@@ -72,6 +76,30 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
     async def schema(request: Request):
         return store.schema(cid(request), p(request, "doc"))
 
+    def part_of(change: str, doc: str, section: str):
+        with store.lock:
+            rec = store._doc(change, doc)
+            store._key(rec, section)
+            rules = store.rules_of(rec)
+            part = rules.part(section) if rules is not None else None
+            if part is None:
+                raise DraftError("not_editable", "This part is written by the agent: comment to "
+                                                 "ask for a change.")
+            return rules, part
+
+    @api()
+    async def editor(request: Request):
+        """A section's editor: its rule (format, limits, guidance), whether the person may edit
+        it, and its content as the editor's value (09 § Editors)."""
+        c, doc, key = cid(request), p(request, "doc"), p(request, "section")
+        rules, part = part_of(c, doc, key)
+        row = store.read(c, doc, [key])["sections"][0]
+        body = row["content"]
+        value = (ed.to_editor(part, body, rules.section_items(key, body) if part.fmt == "list"
+                              else None) if ed.editable(part) else None)
+        return {"doc": doc, "section": key, "hash": row["hash"], "rule": ed.describe(part),
+                "value": value}
+
     @api()
     async def refs(request: Request):
         return {"options": store.ref_options(cid(request), p(request, "doc"), p(request, "section"))}
@@ -98,8 +126,17 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
 
     @api(write=True)
     async def save(request: Request, body: dict):
-        return store.section_set(user(body), cid(request), p(request, "doc"), p(request, "section"),
-                                 str(body.get("content") or ""), body.get("if_hash"))
+        c, doc, key = cid(request), p(request, "doc"), p(request, "section")
+        content = str(body.get("content") or "")
+        if "editor" in body:                  # the editor's value, made canonical here (12)
+            rules, part = part_of(c, doc, key)
+            current = store.read(c, doc, [key])["sections"][0]["content"]
+            items = rules.section_items(key, current) if part.fmt == "list" else None
+            same = ed.editable(part) and ed.to_editor(part, current, items) == body["editor"]
+            # unchanged in the editor: keep the text as written (wrapping, escapes), no write
+            content = current if same else ed.from_editor(part, body["editor"])
+        return store.section_set(user(body), c, doc, key, content, body.get("if_hash"),
+                                 body.get("confirmed_by"))
 
     @api(write=True)
     async def add_block(request: Request, body: dict):
@@ -230,6 +267,37 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
         return out.model_dump(mode="json", exclude_none=True) if hasattr(out, "model_dump") else out
 
     @api()
+    async def stage_check(request: Request):
+        """What still blocks the stage's Finalise, in plain words (09 § Footer)."""
+        return store.stage_check(cid(request), p(request, "stage"))
+
+    @api()
+    async def drafts_list(request: Request):
+        """Every change with a drafting workspace, for Workloads → Drafts (09): its current
+        stage, progress and what it waits on."""
+        out = []
+        for change in store.workspaces():
+            ov = store.overview(change)
+            stages = [s for s in ov["stages"] if s["state"] != "not_started"]
+            if not stages:
+                continue
+            cur = next((s for s in stages if s["state"] in ("drafting", "publishing",
+                                                             "awaiting_signoff")), stages[-1])
+            open_q = (len(interview.read(change, cur["stage"], "open")["questions"])
+                      if interview is not None else 0)
+            fb = len(feedback.list(change, cur["stage"], "open")) if feedback is not None else 0
+            if cur["state"] == "drafting":
+                ready = store.stage_check(change, cur["stage"])["complete"]
+                waiting = ("questions" if open_q else "finalise" if ready else "agent")
+            else:
+                waiting = cur["state"]
+            out.append({"change": change, "stage": cur["stage"], "state": cur["state"],
+                        "progress": cur["progress"], "open_questions": open_q,
+                        "open_feedback": fb, "needs_review": cur["needs_review"],
+                        "waiting": waiting, "rev": ov["rev"]})
+        return {"drafts": out}
+
+    @api()
     async def feedback_list(request: Request):
         if feedback is None:
             return {"feedback": []}
@@ -254,6 +322,7 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
         Route(d + "/sections/{section}/lock", lock, methods=["POST"]),
         Route(d + "/sections/{section}/lock", unlock, methods=["DELETE"]),
         Route(d + "/sections/{section}", save, methods=["PUT"]),
+        Route(d + "/sections/{section}/editor", editor),
         Route(d + "/blocks", add_block, methods=["POST"]),
         Route(d + "/blocks/{block}", retire_block, methods=["DELETE"]),
         Route(d + "/blocks/{block}", retitle_block, methods=["PATCH"]),
@@ -267,4 +336,6 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
         Route(BASE + "/stages/{stage}/finalise", finalise_stage, methods=["POST"]),
         Route(BASE + "/stages/{stage}/reopen", reopen_stage, methods=["POST"]),
         Route(BASE + "/feedback", feedback_list),
+        Route(BASE + "/stages/{stage}/check", stage_check),
+        Route("/api/drafts", drafts_list),
     ]

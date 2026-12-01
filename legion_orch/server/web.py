@@ -37,6 +37,7 @@ from starlette.routing import Route
 
 from ..config import Config
 from ..drafting import DraftError
+from ..drafting.events import sse_lines
 from ..drafting.mcp import build_drafting_mcp
 from ..drafting.web import STATUS as DRAFT_STATUS
 from ..drafting.web import drafting_routes
@@ -417,11 +418,46 @@ def build_app(ctl: Controller) -> Starlette:
         ``attention``, as for a change's stream."""
         return events(request, None)
 
+    def drafts_catch_up(request: Request, cid: str, last: str | None) -> tuple[str, str | None]:
+        """The drafting events after ``last`` (11 § Event stream): replayed from the ring, or a
+        ``drafts_snapshot`` when they can't be (first connect, a restart, too old)."""
+        ev = ctl.draft_events
+        missed = ev.after(cid, last)
+        if missed is not None:
+            return sse_lines(missed), (missed[-1][0] if missed else last)
+        now = ev.last_id(cid)
+        snap = ev.snapshot(cid, request.query_params.get("doc") or None)
+        if snap is None:
+            return "", None
+        return sse_lines([(now, "drafts_snapshot", snap)]), now
+
     def events(request: Request, ce) -> StreamingResponse:
+        drafting = ce is not None and getattr(ctl, "draft_events", None) is not None
+
         async def gen():
             yield f"retry: {SSE_RETRY_MS}\n\n"
             sent: dict[str, str] = {}
             seen, quiet = -1, 0.0
+            # the drafting events (11): ids, replay after Last-Event-ID, else a snapshot
+            last = (request.headers.get("last-event-id")
+                    or request.query_params.get("last_event_id") or None)
+            caught_up = False
+
+            def drafts() -> str:
+                nonlocal last, caught_up
+                if not drafting:
+                    return ""
+                if caught_up and last is not None:
+                    missed = ctl.draft_events.after(ce.cid, last)
+                    if missed is not None:
+                        if missed:
+                            last = missed[-1][0]
+                        return sse_lines(missed)
+                text, at = drafts_catch_up(request, ce.cid, last if not caught_up else None)
+                caught_up = at is not None
+                last = at if at is not None else last
+                return text
+
             while not ctl.stopping.is_set() and not await request.is_disconnected():
                 if ctl.version != seen:
                     seen, quiet = ctl.version, 0.0
@@ -434,6 +470,8 @@ def build_app(ctl: Controller) -> Starlette:
                         if sent.get(name) != payload:
                             sent[name] = payload
                             yield f"event: {name}\ndata: {payload}\n\n"
+                    if text := drafts():
+                        yield text
                     await asyncio.sleep(SSE_COALESCE_S)     # a burst of transitions, one update
                 elif quiet >= SSE_HEARTBEAT_S:
                     quiet = 0.0

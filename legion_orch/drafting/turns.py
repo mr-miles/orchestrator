@@ -30,6 +30,8 @@ class DraftingTurns:
         self.enabled = True                 # off: events are dropped (tests that play the agent)
         self.retried: set[tuple[str, str]] = set()
         self.turns: list[tuple[str, str, str, bool | None]] = []    # (change, stage, why, ok)
+        # (change, stage, ticket, turn_id, state, message): the drafts view's turn_state (11)
+        self.on_state: Callable[..., None] = lambda *a, **k: None
 
     def event(self, change: str, stage: str, kind: str, detail: str | None = None) -> None:
         """Something the agent should hear about happened (wake.py's triggers)."""
@@ -59,6 +61,7 @@ class DraftingTurns:
         try:
             if ce is not None:
                 wake_rev = store._rev(w.change)
+                self.on_state(w.change, w.stage, None, None, "waking", None)
                 ok = await ce.drafting_turn(w.stage, w.summary())
                 if ok:
                     store.set_stage(w.change, w.stage, agent_seen_rev=wake_rev)
@@ -68,6 +71,11 @@ class DraftingTurns:
             ok = False
         finally:
             self.turns.append((w.change, w.stage, w.summary(), ok))
+            if ok is not None:
+                again = not ok and (w.change, w.stage) not in self.retried
+                self.on_state(w.change, w.stage, None, None, "finished" if ok else "failed",
+                              None if ok else "Something went wrong – retrying" if again
+                              else "Something went wrong – it will try again on your next change")
             for nxt in self.scheduler.turn_finished(w.change, w.stage):
                 self._start(nxt)
         if ok is False and (w.change, w.stage) not in self.retried:

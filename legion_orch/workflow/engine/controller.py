@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from ...bus import Bus, DocWritten, Pushed
 from ...config import Config
 from ...drafting import DraftStore, Interview
+from ...drafting.events import DraftEvents
 from ...drafting.feedback import Feedback
 from ...drafting.link import DraftingLink
 from ...drafting.turns import DraftingTurns
@@ -123,6 +124,13 @@ class Controller:
         self.notifier = Notifier(cfg.notify, cfg.project, cfg.decision_owners, self.spawn,
                                  self._notified)
         self.a2a = None                     # the A2A transport (server/a2a.py), once it is up
+        # the drafts view's events on the change stream (11 § Event stream)
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self.draft_events = DraftEvents(self.drafts, interview=self.interview,
+                                        feedback=self.feedback, notify=self._bump_any_thread)
+        if self.svc.drafting is not None:
+            self.svc.drafting.on_turn = self.draft_events.turn_state
+            self.drafting_turns.on_state = self.draft_events.turn_state
 
     def _feedback_raised(self, cid: str, path: str, content: str) -> None:
         """A later stage's agent raised feedback on an earlier, accepted stage (03 § 7): it is
@@ -187,8 +195,6 @@ class Controller:
     def fail_message(self, cid, card, task_id, why):
         self._a2a().inbox.fail(cid, card, task_id, why)
 
-
-
     def replay_cards(self) -> None:
         """Every change publishes again the cards it has open (a catalog subscribed late: the
         controller started)."""
@@ -205,6 +211,21 @@ class Controller:
         """Every change's attention items (§2.2): blocking first, oldest first."""
         out = [i for ce in self.changes.values() for i in ce.attention_items]
         return sorted(out, key=lambda i: (not i.blocking, i.since))
+
+    def _bump_any_thread(self) -> None:
+        """Wake the streams from wherever a draft changed (the MCP tools may run off-loop)."""
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            self._bump()
+            return
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:
+            self._bump()
+        else:
+            loop.call_soon_threadsafe(self._bump)
 
     def _bump(self) -> None:
         self.version += 1
@@ -260,6 +281,7 @@ class Controller:
         async with self.svc.lock:
             for ce in self.changes.values():
                 ce.recover()
+        self._loop = asyncio.get_running_loop()
         self._loop_task = asyncio.create_task(self._remind())
         self.spawn(self.drafting_turns.loop())
 

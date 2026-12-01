@@ -164,6 +164,9 @@ class DraftStore:
         self.focus_: dict[str, Focus] = {}                  # change -> the agent's focus
         self._rules: dict[str, MarkdownRules] = {}
         self.on_change: list[Callable[[str, list[dict]], None]] = []   # events (M5)
+        self.on_lock: list[Callable[[str, str, str, Lock | None], None]] = []
+        self.on_focus: list[Callable[[str, str, str, str | None, float], None]] = []
+        self.committing_client: str | None = None     # the tab whose change is being announced
         # what else blocks a stage's Finalise: the interview (M3), feedback (M4)
         self.stage_extra: Callable[[str, str], list[dict]] | None = None
         with self.lock:
@@ -242,8 +245,12 @@ class DraftStore:
         except BaseException:
             self.conn.rollback()
             raise
-        for fn in self.on_change:
-            fn(c, tx.records)
+        outer, self.committing_client = self.committing_client, tx.actor.client_id
+        try:
+            for fn in self.on_change:
+                fn(c, tx.records)
+        finally:
+            self.committing_client = outer
 
     # ======================================================================= set-up
     def create_workspace(self, change: str, goal: str = "") -> None:
@@ -261,6 +268,11 @@ class DraftStore:
                                  "render": None}
             self._new_doc(tx, NOTES, None, "Notes")
             self._commit(tx)
+
+    def workspaces(self) -> list[str]:
+        """Every change with a drafting workspace."""
+        with self.lock:
+            return [c for (c,) in self._q("SELECT change FROM draft_workspaces ORDER BY rowid")]
 
     def open_stage(self, change: str, stage: str, ticket: str, mode: str | None = None,
                    titles: Mapping[str, str] | None = None) -> dict:
@@ -433,6 +445,8 @@ class DraftStore:
             lk = Lock(doc, section, actor, actor.client_id, lk.acquired_at if lk else now,
                       now + LOCK_TTL_S)
             self.locks[(change, doc, section)] = lk
+            for fn in self.on_lock:
+                fn(change, doc, section, lk)
             return lk.to_dict()
 
     def lock_release(self, actor: Actor, change: str, doc: str, section: str) -> dict:
@@ -443,6 +457,8 @@ class DraftStore:
                     raise DraftError("section_locked", "Only the tab holding the lock can release it.",
                                      lk.to_dict())
                 del self.locks[(change, doc, section)]
+                for fn in self.on_lock:
+                    fn(change, doc, section, None)
             return {"ok": True}
 
     def focus(self, actor: Actor, change: str, doc: str, section: str) -> dict:
@@ -452,6 +468,8 @@ class DraftStore:
             self._check_write(actor, change, rec, section)
             f = Focus(doc, section, actor.turn_id, self.clock() + FOCUS_TTL_S)
             self.focus_[change] = f
+            for fn in self.on_focus:
+                fn(change, doc, section, f.turn_id, f.until)
             return {"until": _now_iso(f.until)}
 
     # ======================================================================= reading

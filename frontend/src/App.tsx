@@ -10,6 +10,7 @@ import { WorkPage } from '@/components/pages/work-page'
 import { WorkspacePage } from '@/components/pages/workspace-page'
 import { AppSidebar } from '@/components/shell/sidebar'
 import { getChanges, getMeta, getWorkspaces } from '@/lib/api'
+import { DraftsPage } from '@/components/pages/drafts-page'
 import { useAttentionTitle } from '@/lib/attention'
 import { formatHash, parseHash, samePage, type Route } from '@/lib/route'
 import { useChangeStream, useOverviewStream } from '@/lib/streams'
@@ -97,18 +98,20 @@ export default function App() {
       ? [work, { label: 'Work' }]
       : resolved.page === 'inbox'
         ? [work, { label: 'Inbox' }]
-        : resolved.page === 'workspace'
-          ? [work, { label: wsName(resolved.ws) }]
-          : resolved.page === 'change'
-            ? [
-                work,
-                {
-                  label: wsName(resolved.ws),
-                  href: formatHash({ page: 'workspace', ws: resolved.ws, tab: 'changes' }),
-                },
-                { label: resolved.cid, mono: true },
-              ]
-            : [{ label: 'Configuration' }, { label: GROUP_LABEL[resolved.group] }]
+        : resolved.page === 'drafts'
+          ? [work, { label: 'Drafts' }]
+          : resolved.page === 'workspace'
+            ? [work, { label: wsName(resolved.ws) }]
+            : resolved.page === 'change'
+              ? [
+                  work,
+                  {
+                    label: wsName(resolved.ws),
+                    href: formatHash({ page: 'workspace', ws: resolved.ws, tab: 'changes' }),
+                  },
+                  { label: resolved.cid, mono: true },
+                ]
+              : [{ label: 'Configuration' }, { label: GROUP_LABEL[resolved.group] }]
   const current = resolved.page === 'change' ? changes.find((c) => c.id === resolved.cid) : null
 
   const sidebar = (
@@ -164,6 +167,8 @@ export default function App() {
             />
           ) : resolved.page === 'inbox' ? (
             <InboxPage attention={attention} onOpen={openItem} />
+          ) : resolved.page === 'drafts' ? (
+            <DraftsPage changes={changes} defaultWorkspace={defaultWs} attention={attention} />
           ) : resolved.page === 'workspace' ? (
             <WorkspacePage
               ws={resolved.ws}
@@ -180,6 +185,8 @@ export default function App() {
               tab={resolved.tab}
               setTab={setTab}
               focus={resolved.focus}
+              drafts={changeStream.drafts}
+              patchDrafts={changeStream.patchDrafts}
             />
           ) : (
             <Skeleton className="h-96 w-full" />
