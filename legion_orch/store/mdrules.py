@@ -331,6 +331,45 @@ class MarkdownRules:
         return bool(self.completeness) or any(
             "item_ref" in p.rule and p.rule["item_ref"].get("doc") for p in self.fixed + self.fields)
 
+    def part(self, key: str) -> Part | None:
+        """The rule of a section key: a fixed section (``outcomes``) or a block field
+        (``REQ-4.statement``)."""
+        if "." in key and self.repeat_id:
+            bid, fkey = key.split(".", 1)
+            if re.fullmatch(rf"{self.repeat_id}-[1-9][0-9]*", bid):
+                return next((p for p in self.fields if p.key == fkey), None)
+            return None
+        return next((p for p in self.fixed if p.key == key), None)
+
+    def section_items(self, key: str, body: str) -> list[str] | None:
+        """A list section's items as written (their inline source), or None if ``body`` isn't
+        a valid list of that section's format."""
+        p = self.part(key)
+        if p is None or p.fmt != "list":
+            return None
+        found = _check_format(_Text(key, p, normalise(body).strip("\n"), 0), [])
+        return None if found is None else [src for src, _ in found[1]]
+
+    def render(self, title: str | None, values: Mapping[str, str],
+               blocks: Iterable[tuple[str, str]] = ()) -> str:
+        """The canonical document: the title, then every non-empty section in schema order,
+        repeat blocks (``(id, title)``) with their non-empty fields between the fixed sections
+        and those marked ``after_repeat``."""
+        out = [f"# {title}"] if title else []
+
+        def add(heading: str, body: str | None) -> None:
+            if body and body.strip():
+                out.extend([heading, body.strip("\n")])
+        for p in self.before:
+            add(f"## {p.title}", values.get(p.key))
+        for bid, btitle in blocks:
+            out.append(f"## {bid}{EM_DASH}{btitle}")
+            for f in self.fields:
+                add(f"### {f.title}", values.get(f"{bid}.{f.key}"))
+        for p in self.after:
+            add(f"## {p.title}", values.get(p.key))
+        return "\n\n".join(out) + "\n"
+
     def section_keys(self, block_ids: Iterable[str] = ()) -> list[str]:
         """Every section key in document order, for the given repeat blocks."""
         return ([p.key for p in self.before]
