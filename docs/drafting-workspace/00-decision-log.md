@@ -18,7 +18,7 @@ the answer records their version.
 | Q16 / Q25 | Comments on selected text are core in v1 and wake the agent. It answers questions ("what does X mean?"), makes clear fixes, and turns anything needing a decision into an Interview question. |
 | Q17 | An activity feed is useful. Questions about the documents are asked as comments. |
 | Q18 | Incomplete is fine, and good, because it drives a progress bar. |
-| Q19 / Q20 | The Interview shows Open now / Waiting on / Settled. Every answer is an explicit Agree (or change + confirm), and "Agree with all remaining" is available. |
+| Q19 / Q20 | (Amended by T2, T3.) The Interview shows Open now / Waiting on / Settled. Every answer is an explicit Agree (or change + confirm), and "Agree with all remaining" is available. |
 | Q21 | The agent wakes after about 30 s with no new answer, when the user leaves the Interview, or on "That's all for now". Answers queue while it works. |
 | Q26 / Q31 | Progress bar per document, plus overall. A section is done when it's filled and linked to no open questions. |
 | Q29 | Sections link to relevant open questions. Once a question is answered, the agent works the answer into the text and removes the link. No provenance map. |
@@ -59,7 +59,7 @@ the answer records their version.
 | Q48 | `/drafting/mcp` on Legion's agent listener, for drafting roles only. A CLI or stdio MCP stays an option. |
 | Q49 | Legion owns sandboxes **and turns**; it wakes the agent and reports back. |
 | Q50 / Q64 | Legion's existing shell: a Drafts entry under Workloads in the left-hand menu, plus a Drafts tab in each change. |
-| Q54 | Questions raised later by intake, the planner or the critic come back to the workspace as Interview questions. |
+| Q54 | (Amended by R3.) Questions raised later by intake, the planner or the critic come back to the workspace as Interview questions. |
 | Q60 | Everything the user sees comes through the drafting tools. Legion reports only turn state and progress. |
 | Q61 | Each publish includes a plain-language activity history of the drafts. |
 | Q62 | The controller is the only validator. Browser editors restrict input from the same definitions. |
@@ -104,3 +104,14 @@ the answer records their version.
 | T1 | The intent stage is **problem definition, not solution specification**. The agent asks only what the person knows that's relevant to the intent's sections. Solution-design questions go to the requirements and spec stages. **No fact the person states is lost**: a fact ledger is checked before the play-back. |
 | T2 | A question has a pre-selected recommendation **only when something the person said supports it**, or when it is stated plainly as a common default. Otherwise nothing is pre-selected; this amends Q20. A new idea the agent wants to raise is asked about on its own first, never slipped in through an option label. |
 | T3 | The Interview has two groups, **Open now** and **Settled**. The "Waiting on" group is dropped, which amends Q19, because the agent asks a question only once its prerequisites are settled. `depends_on` is optional context shown on the card ("Follows from your answer to Q-4"). |
+
+## From the fresh-eyes review (1 Dec 2026)
+
+A review checked the spec against Legion's code and found 23 problems (3 blockers, 14 major, 6
+minor; 14 lists where each was fixed). These three needed the owner's decision.
+
+| # | Decision |
+|---|----------|
+| R1 | **Drafting tickets are held** (new ticket status `drafting`) until the user presses Finalise, so Legion never starts an unattended run on them. Only the publish run is an attempt, and only a publish that fails Legion's checks uses one. A sign-off rejection or critic rework sends the stage back to drafting without counting as an attempt (03 § 2). |
+| R2 | **v1 accepts Legion's existing trust model**: one trusted person, a self-declared `approver` name, no login (Q6). `requester`, H-0's signer and actor ids are records of who acted, not access control. Authenticated identity is a later version (03 § 8). |
+| R3 | **Feedback is captured in the document store, and its stage is relaunched.** Intake, the planner, the critic and sign-off rejections write `feedback` documents. The stage they concern is relaunched (reopened as a replan if it was accepted, subject to D1); its agent reads the feedback, reopens the interview with the user, and adjusts the document. Other agents never write into another stage's interview. Amends Q54 (03 § 7, 08). |

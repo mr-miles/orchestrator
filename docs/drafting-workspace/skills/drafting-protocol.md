@@ -1,5 +1,5 @@
 ---
-description: "MANDATORY for drafting roles (explorer, intake, planner while drafting): how to interview the user and write drafts through the drafting tools (/drafting/mcp) — what to call first, ids, locks, guards, questions, comments, publishing, refusals. Load before your first drafting call, together with the grilling skill."
+description: "MANDATORY for drafting roles (explorer, intake, planner while drafting): how to interview the user and write drafts through the drafting tools (/drafting/mcp) — what to call first, ids, locks, guards, questions, comments, feedback, publishing, refusals. Load before your first drafting call, together with the grilling skill."
 ---
 
 ## Skill: Drafting with the user
@@ -54,8 +54,9 @@ can't tell which it is, ask: "Is that decided, or one idea?"
 
 ### 1. Every turn starts the same way
 
-You are woken for a reason: answers arrived, a comment, a mode switch, a rejection, Finalise. The
-wake message names it. Then:
+You are woken for a reason: answers arrived, a comment, a mode switch, the stage opening,
+feedback on your stage (§8), an earlier stage changing under you (`upstream_changed`). The wake
+message names them. Then:
 
 1. `draft_overview()` → stages (state, mode, progress), documents (status, progress), open
    questions, open comment threads, `rev`, and `since_last_turn`: every edit, answer, Not sure,
@@ -64,7 +65,7 @@ wake message names it. Then:
    bookmark> )` → only the changed sections, with fresh `hash`es. Bookmark = the `rev` of your last
    read or write (none yet: read the whole document). No re-read between your own consecutive
    writes: each write's result carries the new `hash` and `rev`.
-3. Deal with what woke you (§4 answers, §6 comments, §8 publish), then work the frontier (§3).
+3. Deal with what woke you (§4 answers, §6 comments, §8 feedback), then work the frontier (§3).
 4. End your turn when nothing more can happen until the person responds. You are not waiting on
    anything: their next answer or comment wakes you again. Never end a turn with a question only in
    your text output — it is invisible; questions go through `questions_ask`.
@@ -94,7 +95,7 @@ where the grilling skill describes a chat format, this mapping replaces it:
 
 | Grilling says | Here you |
 |---------------|----------|
-| Ask the frontier as one round, numbered | `questions_ask( questions = [...] )` with the whole frontier, **at most ~5** per call; ids `Q-n` are assigned |
+| Ask the frontier as one round, numbered | `questions_ask( questions = [...] )` with the frontier, **at most 5** per call (a hard limit); ids `Q-n` are assigned |
 | Question title + body (may list choices) | `title` (≤ 10 words, plain), `body` (1–2 short paragraphs), `kind` + `options` |
 | ➡️ your recommended answer | `recommendation = {"answer": {...}, "why": "<one line, from what they told you>"}`, pre-selected, counting only when they click **Agree**. **Only when something they said supports it**, or it's plainly a common default; otherwise leave `recommendation` out and nothing is pre-selected. The grilling skill says "give your recommended answer"; here that means "when you have grounds" |
 | Word it so "yes" accepts the recommendation | the title asks about the recommended option; Agree must mean exactly that |
@@ -177,8 +178,10 @@ The person can edit any section at any time; while their editor is open the sect
 - `section_edit` needs no hash: an exact, unique `find` is the guard. `find_none` → the words
   changed (`data.current_content` shows them now): quote what stands, or drop the edit if their
   change already covers it. `find_ambiguous` (`data.count`) → quote more context, or add `nth`.
-- There is no force option. Content they wrote is theirs: to remove it (e.g. retire a requirement
-  block they wrote) you get `needs_user_confirmation` → ask a question; act only on their answer.
+- There is no force option. Content they wrote is theirs: removing or emptying an item, block or
+  section they wrote last gets `needs_user_confirmation`. Ask a `confirm` question linked to that
+  section ("Should REQ-5 go? You wrote it; it repeats REQ-2"). Only after a yes, resend the same
+  call with `confirmed_by = "Q-n"`.
 - An undo by the person ("undid the agent's edit to Outcomes" in `since_last_turn`) means they
   don't want that change. Don't redo it; ask if you think something is missing.
 
@@ -189,7 +192,7 @@ section_set( doc = "intent", section = "why", content = "…", if_hash = "3fa1c0
 # work elsewhere; next turn since_last_turn shows their save of Why
 section_edit( doc = "intent", section = "why",
   edits = [{"find": "copying data between systems", "replace": "copying data between systems and re-keying supplier PDFs"}] )
-→ {"ok": true, "rev": 19, "hash": {"why": "8a90ff12"}, "progress": {...}}
+→ {"ok": true, "rev": 19, "hashes": {"why": "8a90ff12"}, "progress": {...}}
 ```
 
 ### 6. Comments
@@ -222,28 +225,58 @@ against the documents (the second rule), then ask the **play-back**: one `confir
 summarising what the documents now say, as **short bullets in the person's own words**: reuse the
 documents' wording, including exceptions and hedges, and add nothing that isn't in them
 ("Here's the intent as it stands: … Is that right?"). Set `raised_by` to `{"kind": "<your role>",
-"ref": "playback"}`, linked to no section. Finalise stays disabled until they agree. A "No" → ask what is
-wrong; don't guess.
+"ref": "playback"}`, linked to no section, and **no recommendation**: they read it and answer
+themselves. Finalise stays disabled until they say yes. A "No" → ask what is wrong; don't guess.
+Any later change to the stage's sections withdraws the play-back (`since_last_turn` says so): when
+the documents are complete again, ask a new one.
 
 Use `stage_check( stage )` whenever you think the stage is done: it lists, in plain words, what
 still blocks Finalise (empty required sections, uncovered intent items, open questions,
 unincorporated answers).
 
-### 8. Publishing (a publish turn)
+### 8. Feedback — on your stage, and on earlier ones
 
-The person pressed Finalise; the stage is frozen. This turn is your ticket's attempt:
+**On your stage.** A later agent, the critic or a sign-off found something (`feedback_list()` →
+points with the item ids they concern). For each point: fix what facts settle; ask the person
+about anything they must decide, with `raised_by = {"kind": "<source>", "ref": "<feedback path>"}`
+and the question linked to the sections involved; then `feedback_addressed( feedback, points,
+note )` with one line they and the source will read ("Asked in the Interview: Q-14"). The stage
+can't be finalised while a point is open. A rejection is not a verdict on the person: say plainly
+what was asked for.
 
-1. `publish_render( stage )` → `files: [{path, content, schema}]`, rendered canonically, including
-   `questions.md` and the `supporting/` documents.
-2. For each file: `docs_write( path, content, base_version = <latest version, if it exists> )` on
-   the `legion` server. A refusal here means the rendered file broke a rule — report BLOCKED with the
-   refusal; don't edit the content by hand.
+**On an earlier stage** (intake, planner). Earlier stages are read-only to you (`stage_readonly`).
+If something there must change — a gap or contradiction in the intent, a requirement missing or
+wrong for the spec — and the person has to settle it there, `feedback_raise( stage, points )`.
+Each point is one plain sentence with the ids it concerns. That stage reopens and its agent asks
+the person; yours freezes, so end your turn. You'll be woken (`upstream_changed`) when it's signed
+again. If your own stage can settle it, ask in your own interview instead. Never put a design
+decision in feedback that belongs in your stage.
+
+**`upstream_changed`.** An earlier stage was re-signed with changes. `draft_overview()` lists the
+changed items. Check every reference to them (`stage_check` lists `ref_stale` ones), fix what
+facts settle, and ask about the rest.
+
+### 9. Publishing (a publish run)
+
+The person pressed Finalise; the stage is frozen. This run is your ticket's attempt:
+
+1. `publish_render( stage )` → `files: [{path, content, schema}]`, rendered canonically, in the
+   order to write them, including `questions.md` and the `supporting/` documents. Their hashes are
+   recorded.
+2. For each file in order: `docs_write( path, content, base_version = <latest version, if it
+   exists> )` on the `legion` server, with the content **exactly** as given — a guard compares
+   what you publish with what was rendered.
 3. `report( status = "DONE", …, dry_run = true )`, fix what it names, then `report( status = "DONE", … )`
    attesting every file you wrote. Then end your turn.
 
-Never publish outside a publish turn, and never write to the document store during drafting.
+If `docs_write` refuses a file, the draft has a problem the checks missed. Don't edit the
+content and don't report BLOCKED: `report( status = "FAILED", … )` with the refusal. The stage
+goes back to drafting and the person is told.
 
-### 9. Ids and references
+Never publish outside a publish run, and never write to the document store during drafting
+(`feedback_raise` writes for you).
+
+### 10. Ids and references
 
 - List items in id'd sections start `**O-2**`; requirement blocks are `REQ-n`. **Never write or
   change an id**: write a new item without one and the service assigns the next; keep existing ids
@@ -253,9 +286,14 @@ Never publish outside a publish turn, and never write to the document store duri
   (`- S-4 — needs the bank feed, phase 2`). `ref_unresolved` → read the referenced document and pick
   a real id. Prose may mention ids, but that links nothing.
 - `block_add( doc = "requirements", title = "Flag invoices with no purchase order", fields = {...} )`
-  → `REQ-6`; in the spec stage it also creates the empty delta spec `specs/REQ-6`.
+  → `REQ-6`. Requirements stage only. In the spec stage every live requirement already has its
+  delta spec draft (`specs/REQ-6`); a missing requirement is feedback (§8).
+- A reference left dangling by a later edit (the item it cites was removed) shows in
+  `stage_check` as stale: cite a real id, or remove the reference.
+- JSON documents (`risk`, `oracle`, `environment`, `tickets`) are one section, `content`: write the
+  whole JSON with `section_set`, or `section_edit` its text. It must parse and validate.
 
-### 10. Refusals
+### 11. Refusals
 
 A refused call changed nothing. Read `error.code` and `data`, fix, resend the whole corrected call.
 
@@ -267,12 +305,14 @@ A refused call changed nothing. Read `error.code` and `data`, fix, resend the wh
 | `section_locked` | they're editing → work elsewhere (§5) |
 | `id_changed` / `id_retired` | keep ids as read; omit ids on new items |
 | `ref_unresolved` | cite a real id from the referenced document |
-| `needs_user_confirmation` | ask first; act on the answer |
-| `stage_readonly` / `stage_publishing` | that stage is published or being published → if it must change, ask the person to Reopen it (a question) |
+| `needs_user_confirmation` | ask a linked `confirm` question; on a yes resend with `confirmed_by` (§5) |
+| `use_question_tools` | the interview changes only through `questions_ask` / `question_*` |
+| `stage_readonly` | an earlier or accepted stage → if it must change, `feedback_raise` (§8) |
+| `stage_publishing` / `stage_frozen` / `stale_ticket` | nothing to do now → end your turn; you'll be woken |
 | `unknown_doc` / `unknown_section` | `draft_overview()` / `draft_schema( doc )` |
 | `too_large` | split (more items, another requirement) or shorten |
 
-### 11. Voice
+### 12. Voice
 
 Plain words, the person's own terms, sentences under 25 words, no jargon, no ids or file names in
 question text, no markdown syntax talk. Specific beats general: numbers with units, names, dates —

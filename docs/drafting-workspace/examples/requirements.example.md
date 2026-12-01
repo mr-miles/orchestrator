@@ -9,7 +9,7 @@ amount, and marked as matched without manual steps.
 
 ### From
 
-- O-2
+- O-1
 - S-1
 - IN-1
 
@@ -17,7 +17,7 @@ amount, and marked as matched without manual steps.
 
 Must
 
-## REQ-2 — Ask the budget holder about unmatched invoices
+## REQ-2 — Send invoices with no purchase order to the budget holder
 
 ### Statement
 
@@ -26,6 +26,7 @@ confirmation on the day it is recorded.
 
 ### From
 
+- O-2
 - S-2
 - IN-2
 
@@ -43,8 +44,13 @@ both amounts and the difference.
 ### From
 
 - S-3
-- O-1
+- IN-3
 
 ### Priority
 
 Should
+
+### Notes
+
+The intent doesn't say who sees the amounts; the finance ops lead was confirmed in the
+requirements interview.

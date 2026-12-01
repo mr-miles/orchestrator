@@ -19,7 +19,8 @@
         ],
         "note": "required"
       },
-      "guidance": "Intent items this change won't meet, each with the reason after a dash: '- S-4 — needs the bank feed, phase 2'."
+      "guidance": "Intent items this change won't meet, each with the reason after a dash: '- S-4 — needs the bank feed, phase 2'.",
+      "after_repeat": true
     }
   ],
   "repeat": {

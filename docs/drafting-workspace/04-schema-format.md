@@ -17,12 +17,21 @@ Every rule in a schema belongs to one of two levels (QR2c):
 
 | Level | Checked | Meaning |
 |-------|---------|---------|
-| **valid** | on **every write** — drafts and the document store | Structure, formats, ids, references that resolve. An invalid write is refused. |
+| **valid** | on **every write** — drafts and the document store | Structure, formats, ids, and references that resolve in the sections being written. An invalid write is refused. |
 | **complete** | on **publish**, and again by the document store on the published path | Every required section filled, coverage rules hold, no open-question links. An incomplete draft is fine (it drives the progress bar); an incomplete document cannot be published. |
 
-The document store checks **valid + complete** for paths bound to a schema that has completeness
-rules (published documents are always finished). The drafting component checks **valid** on
-every write and reports **completeness** as status.
+The document store checks **valid + complete** for every path bound to a schema with any
+complete-level rule: a required section, `min_items`, `min_rows`, `repeat.min`, or a
+`completeness` rule. Every schema with `sections` or `repeat` has some, so published documents
+are always finished. The drafting component checks **valid** on every write and reports
+**completeness** as status.
+
+**A write is validated for the sections it writes.** Structure and formats are checked for the
+whole document, but references (`item_ref`, `note_ids`) only in the sections being written. A
+reference elsewhere that has gone dangling, because its target was deleted, retired or changed
+in a reopened earlier stage, is a complete-level `ref_stale` issue on its own section. That way a
+user who deletes AC-2 isn't refused because *Scenarios checked* still cites it; the citing
+section shows "AC-2 no longer exists: pick again" instead. A publish checks every reference.
 
 The controller is the **only** validator (Q62). Browser editors read the same rule file to
 restrict input (which formats, which columns, which ids may be referenced) but never decide
@@ -45,7 +54,8 @@ validity themselves.
 ```
 
 A document with `sections` is **closed**: only the declared `## ` headings may appear, in the
-declared order. Optional sections that are empty are omitted.
+declared order (with `repeat`, see § RepeatRule for where blocks go). Optional sections that are
+empty are omitted.
 
 ## SectionRule
 
@@ -56,6 +66,7 @@ declared order. Optional sections that are empty are omitted.
   "required": true,                   // complete-level: must be non-empty
   "format": "prose" | "list" | "table" | "choice" | "technical",
   "author": "any" | "agent",          // "agent": the user can comment but not edit (default "any")
+  "after_repeat": false,              // with `repeat`: true places this section after the blocks
   "guidance": "What is different when it's done, in the user's words.",  // agent + empty-state hint
 
   // list only
@@ -103,9 +114,9 @@ References between documents exist **only** as list items in a section declaring
 never checked.
 
 - Each item is an id, optionally followed by ` — <note>`: `- S-2` or `- S-4 — deferred to phase 2`.
-- Valid-level: every id must exist (not retired) in one of the named `sections` of the referenced
-  `doc` **of the same change** — the current draft while drafting, the published version in the
-  document store.
+- Valid-level, in the sections being written: every id must exist (not retired) in one of the
+  named `sections` of the referenced `doc` **of the same change**, as the resolver sees it (§
+  Implementation notes). Elsewhere a dangling id is `ref_stale` (complete-level).
 - `doc` names a document type of the change: `intent`, `requirements`, `selection`.
 - For a **JSON** document, which has no sections, use `"ids"` instead of `"sections"`: a path to the
   id strings, in a small JSONPath subset (`$.a.b`, `[*]`). For example
@@ -139,7 +150,8 @@ For documents made of a variable number of like blocks, e.g. one block per requi
 - Block ids follow the item-id rules (assigned, unique, never reused). `REQ-n` matches Legion's
   existing `REQ-<n>` pattern, so the old check still passes.
 - Fields use every SectionRule key except `heading` (they use `label`).
-- `sections` and `repeat` may be combined; fixed sections come first, then the repeated blocks.
+- `sections` and `repeat` may be combined. Fixed sections come first, then the repeated blocks,
+  then fixed sections marked `"after_repeat": true` (the requirements' **Deferred**).
 - Each block field is a **section** for locking, editing, comments and history (06): its section
   key is `REQ-4.statement`.
 
@@ -163,6 +175,17 @@ in `by` (`repeat.<field>` = that field in any block; a plain key = a fixed secti
 complete-level. `targets` takes `sections` for markdown documents or `ids` for JSON ones, as `item_ref`
 does. The message is shown to the user in plain words and to the agent.
 
+`has_doc`: every live block of a repeat in another document has a document of its own, and that
+document is complete. Used by the spec overview, so the spec stage needs one finished delta spec
+per live requirement:
+
+```jsonc
+{"rule": "has_doc",
+ "for_each": {"doc": "requirements", "repeat": "REQ"},
+ "doc": "specs/{id}",
+ "message": "Every requirement needs a finished delta spec."}
+```
+
 ## Open-question links
 
 Links from a section to Interview questions are **metadata**, not content (08). The validator
@@ -184,14 +207,26 @@ Validation returns issues, never free text only:
 `unknown_section`, `section_order`, `heading_level`, `format_mismatch`, `list_nested`,
 `table_columns`, `table_cell_empty`, `table_cell_multiline`, `choice_value`, `too_large`,
 `id_missing`, `id_changed`, `id_duplicate`, `id_retired`, `ref_unresolved`, `ref_not_allowed`,
-`required_empty`, `min_items`, `min_rows`, `repeat_min`, `coverage`, `open_question`, `agent_only` (a user write to an `"author": "agent"` section).
+`required_empty`, `min_items`, `min_rows`, `repeat_min`, `coverage`, `has_doc`, `ref_stale`,
+`schema_changed` (06 § Schema versions), `open_question`, `agent_only` (a user write to an
+`"author": "agent"` section). Stage-level issues from `stage_check` add `playback_missing` and
+`feedback_open` (06).
 
 ## Implementation notes
 
 - Parse with a CommonMark + GFM parser (`markdown-it-py` with the table plugin) into a block tree;
   check the tree, never regexes over raw text (the legacy keys aside).
-- `SchemaRegistry.validate()` gains a `level` argument; `check()` (Legion's guard G-W3) uses
-  `valid` for draft paths and `valid+complete` for published paths with completeness rules.
-- Cross-document rules (`item_ref`, `covers`) need a resolver: `resolve(change_id, doc_type)` →
-  item ids by section. The drafting component passes one over drafts; the document store passes
-  one over the change's latest published documents.
+- `SchemaRegistry.validate()` gains a `level` argument and the set of sections being written;
+  `check()` (Legion's guard G-W3) uses `valid+complete` for published paths, with every section.
+- Cross-document rules (`item_ref`, `covers`, `has_doc`) need a resolver:
+  `resolve(change_id, doc_type)` → item ids by section. Two implementations:
+  - **The store's resolver reads the signed pointers**: the versions recorded in the root
+    ticket's `pointers` when a sign-off approved them. Not the latest version: a publish that
+    failed, or was rejected, leaves unsigned versions in the store, and nothing may be checked
+    against those.
+  - **The drafting resolver** reads the current stage's drafts, and the signed versions for
+    earlier stages (which are read-only while the current stage drafts, 06). Documents of the
+    stage being published resolve against each other in the store's check too: a requirements
+    publish checks its own `REQ-n` ids and the signed intent. Within one publish run, documents of
+    the stage resolve against the versions that run has already written, so `publish_render`
+    lists files in dependency order (delta specs before `spec.md`).

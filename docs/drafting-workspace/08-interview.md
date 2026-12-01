@@ -7,9 +7,11 @@ paradigm: questions are a **document**, not chat messages (Q7, Q14).
 ## The `interview` draft
 
 One `interview` draft per change, shared by all stages (06). Each question is a **section**
-keyed `Q-n`, so it has the same locking, history and comments as any other section. Content is
-JSON, validated against the `interview` schema (05) on every write (Q37). Ids are assigned by the
-drafting component, are unique, and are never reused (QI6).
+keyed `Q-n`, so it has the same history and comments as any other section. Content is JSON,
+validated on every write against the schema's `$defs/question` (05), plus the cross-question
+rules below (Q37). Ids are assigned by the drafting component, are unique across the change, and
+are never reused (QI6). Questions are written only through the `question_*` tools and the answer
+endpoints, never as plain section writes (06 § Who may write what).
 
 ```jsonc
 {
@@ -21,9 +23,9 @@ drafting component, are unique, and are never reused (QI6).
   "options": [{"value": "ops_lead", "label": "The finance ops lead", "description": "…"}],
   "allow_other": true,                     // adds "Something else…" with a text box
   "fields": [],                            // form only: [{key, label, kind: text|long_text|number|choice, options?, required?}]
-  "recommendation": {
+  "recommendation": {                      // only when grounded (T2); omitted otherwise
     "answer": {"value": "ops_lead"},       // same shape as an answer value: value | values | text | fields
-    "why": "You mentioned they own the close checklist."
+    "why": "You said the ops lead runs the close checklist."
   },
   "depends_on": ["Q-9"],                   // optional context: the answers this follows from (T3)
   "sections": [                            // sections this question informs (Q14)
@@ -32,11 +34,12 @@ drafting component, are unique, and are never reused (QI6).
   "status": "open",                        // open | settled | out_of_scope | withdrawn
   "not_sure": false,                       // user pressed "Not sure"; stays open (Q15)
   "answer": {                              // present once settled
-    "value": {"value": "ops_lead", "other_text": "…"},   // value | values | text | fields, + other_text
+    "value": {"value": "ops_lead", "note": "…"},   // value | values | text | fields; + other_text, note
     "agreed_with_recommendation": true,
-    "by": "human:miles", "at": "2026-11-30T14:03:11Z"
+    "by": "user:miles", "at": "2026-11-30T14:03:11Z"
   },
-  "raised_by": {"kind": "explorer"},       // explorer | intake | planner | critic | comment | signoff | publish; ref = thread, gate or "playback"
+  "raised_by": {"kind": "explorer"},       // explorer | intake | planner | critic | comment | signoff | publish
+                                           // ref: comment thread, feedback path, or "playback"
   "note": null,                            // reason when withdrawn or put out of scope
   "asked_at": "…", "settled_at": "…"
 }
@@ -44,12 +47,32 @@ drafting component, are unique, and are never reused (QI6).
 
 The exact JSON Schema is `examples/schemas/interview.json`.
 
-`depends_on` is **optional context** (T3): the earlier questions this one follows from. The card shows
-it ("Follows from your answer to Q-4"). The agent asks a question only once its prerequisites are
-settled, so no question waits. Validity rules (valid level): ids unique, `depends_on` refers to
-existing questions, no dependency cycles, the recommendation fits the kind and options, and the
-`answer` shape fits the kind. Only users write `answer` and `not_sure`; only the agent writes the
-rest (07).
+Each question also has a `hash` (of its content, as for sections). The UI sends it with every
+answer and Agree; if the agent revised the question since the card was drawn, the answer is
+refused with `conflict` and the card redraws. Nobody is recorded agreeing to wording they didn't
+see.
+
+`depends_on` is **optional context** (T3): the earlier questions this one follows from, in any
+stage of the change. The card shows it ("Follows from your answer to Q-4"). The agent asks a
+question only once its prerequisites are settled, so no question waits.
+
+**Answer values.** One shape for answers and recommendations:
+
+| Kind | Value |
+|------|-------|
+| `single_choice` | `value`: an option's value, or `"other"` with `other_text` (the "Something else…" box, only when `allow_other`) |
+| `multi_choice` | `values`: option values, optionally including `"other"` with `other_text` |
+| `confirm` | `value`: `"yes"` or `"no"` |
+| `free_text` | `text` |
+| `form` | `fields`: `{key: value}` for the declared fields; required fields present |
+
+Any answer may carry a `note`: the person's own words added to their choice ("3 days — and no
+overtime"). A note is part of the answer and is worked into the documents like the rest.
+
+Validity rules (valid level): ids unique, `depends_on` refers to existing questions of the change,
+no dependency cycles, the recommendation and the `answer` fit the kind and options as above.
+Only users write `answer`, `not_sure` and the settled and out-of-scope statuses; only the agent
+writes the rest (06).
 
 ## Layout and answering (Q19, Q20, Q15)
 
@@ -67,7 +90,8 @@ The Interview shows two groups, with no round numbers (T3: there is no "Waiting 
   answers in their own words (T2). A new idea the agent wants to raise is asked about on its own
   first ("Is X part of this?"), never slipped in through an option label.
 - **Agree with all remaining** agrees to every untouched Open-now question **that has a
-  recommendation**, after a confirmation listing them. Questions without one stay open.
+  recommendation**, after a confirmation listing them; the request carries each question's hash.
+  Questions without one, and the play-back, stay open.
 - **Not sure** keeps the question open, sets `not_sure`, and tells the agent. The agent may reword
   it, split it, or carry it to a later point. At Finalise every question of the stage must be
   settled or explicitly marked **out of scope** (Q32).
@@ -75,15 +99,26 @@ The Interview shows two groups, with no round numbers (T3: there is no "Waiting 
 
 ## When answers reach the agent (Q15, Q21, Q36)
 
-Answers are saved as they are given; there is no "Send answers" step. The agent is woken by the
-drafting component (through Legion, 03) when any of these happens:
+Answers are saved as they are given; there is no "Send answers" step. The drafting component
+decides when to wake the stage's agent (through Legion, 03 § 4). There is **one pending wake per
+stage**, which collects reasons until it fires.
 
-- about **30 seconds** pass with no further answer,
-- the user leaves the Interview,
-- the user clicks **That's all for now**.
+| Trigger | Fires |
+|---------|-------|
+| an answer, Agree or Not sure | after **30 s** with no further answer, and at most **2 minutes** after the first answer still waiting, however fast the user keeps answering |
+| the user leaves the Interview (`POST /interview/leave`: the panel closes, the user switches document or tab, or the page unloads, via `sendBeacon`) | at once, if answers are waiting |
+| **That's all for now** | at once |
+| a new comment or reply, *Ask the agent about this* | at once |
+| a mode switch, feedback (03 § 7), a stage opening, `upstream_changed` | at once |
 
-Answers given while the agent is working queue up for its next turn; a turn is never interrupted.
-The wake message (03) lists the answers, comments and user edits since the agent's previous turn.
+**Coalescing.** Firing at once takes everything waiting with it: a comment that arrives during
+the 30 s window wakes the agent with the comment *and* the answers so far, and the debounce timer
+is cancelled. While a turn runs, every trigger joins the pending wake, which fires once when the
+turn finishes. A turn is never interrupted. Plain section edits never wake the agent; they reach
+it with the next wake.
+
+The wake message (03) lists the answers, comments and user edits since the agent's previous
+*finished* turn (10).
 
 ## Questions and sections (Q14, Q29, Q31)
 
@@ -145,25 +180,40 @@ but without the 30 s wait). The agent:
 | a clear correction ("it's 3 days, not 5") | makes the edit and says so in the thread |
 | anything needing a decision | asks an Interview question (`raised_by: {kind: comment, ref: <thread>}`) and links it from the thread |
 
-## Questions raised later (Q54, Q39)
+## Feedback from later stages and sign-offs (Q54, Q39, R3)
 
-When intake, the planner or the critic needs something only the user can decide, or a decision
-owner rejects a stage at sign-off, the question goes into the interview of the relevant stage
-(`raised_by.kind`: `intake`, `planner`, `critic` or `signoff` with the gate as `ref`). It does not go to Legion's operator
-inbox. Answering it reopens that stage's draft; the next Finalise publishes a new version, and
-the waiting ticket is retried with it.
+Other agents never write into a stage's interview. When intake or the planner finds a problem in
+an earlier stage, the critic asks for rework, or a sign-off is rejected, the finding is stored in
+the document store as **feedback**, and the stage it concerns is **relaunched** (03 § 7): reopened
+first if it was accepted. Its own agent reads the feedback and, for each point:
+
+- fixes what facts settle, and says so in the feedback note;
+- asks the user about anything they must decide, as a normal Interview question with
+  `raised_by: {kind: "intake" | "planner" | "critic" | "signoff", ref: <feedback path>}`. The card
+  shows where it came from ("The requirements agent asked about this");
+- marks the point addressed (`feedback_addressed`).
+
+Nothing goes to Legion's operator inbox. The next Finalise publishes a new version, and the
+workflow continues from there (03 § 6).
 
 ## Play-back before Finalise
 
 Before a stage can be Finalised, the agent posts a short **play-back** as the stage's last
 question: a `confirm` question summarising, in plain words, what the documents now say and what
-was decided ("Here's what we've agreed for the intent: … Is that right?"). Finalise stays
-disabled until the user agrees. If they answer No, the agent asks what is wrong. This is the
-grilling rule: don't act until the user confirms you share an understanding.
+was decided ("Here's what we've agreed for the intent: … Is that right?"), with
+`raised_by.ref: "playback"`. It has **no recommendation**: the user reads it and answers yes or
+no themselves. **Agree with all remaining** never includes it. Finalise stays disabled until the
+user answers yes. If they answer No, the agent asks what is wrong. This is the grilling rule:
+don't act until the user confirms you share an understanding.
+
+**A play-back goes stale.** It describes the documents at one moment. Any later change to a
+section of the stage, by either side, withdraws an open play-back and invalidates an agreed one
+("The documents changed after you agreed: the agent will check them with you again"). The agent
+asks a new play-back at its next turn.
 
 ## Agent-facing guidance: the skills
 
-The agent loads two skills (03 § 2). Their benchmark for depth and concreteness is
+The agent loads two skills (03 § 3). Their benchmark for depth and concreteness is
 `reference/claude-docs-editing-guide.md` (Q66).
 
 - **`grilling`**: the upstream skill **verbatim**, `skills/grilling.md`. It is copied from
@@ -179,7 +229,7 @@ The agent loads two skills (03 § 2). Their benchmark for depth and concreteness
 
 | Grilling | In the workspace |
 |----------|------------------|
-| a round, numbered | one `questions_ask` call with the whole frontier, at most about 5 questions; ids `Q-n` assigned |
+| a round, numbered | one `questions_ask` call with the frontier, at most 5 questions (a hard limit); ids `Q-n` assigned |
 | ➡️ recommended answer | `recommendation {answer, why}`, only when grounded in what the person said (T2); pre-selected; counts only on **Agree** (Q20) |
 | wait for answers | end the turn; answers wake the agent (Q21, Q36) |
 | a dependent question goes in a later round | not asked until its prerequisites are settled; `depends_on` names them as context on the card (T3) |
