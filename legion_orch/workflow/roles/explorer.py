@@ -1,8 +1,9 @@
 """explorer: publishes the intent drafted with the requester (docs/drafting-workspace 03 § 5).
 
 Its publish run copies the files ``publish_render`` rendered from the drafts into the document
-store. The publish-render guard (G-PR1) checks that every rendered file was attested with
-exactly the rendered content, so the requester signs what they finalised."""
+store. The publish-render guard (G-PR1), which every drafting ticket's report passes
+(``services/reports.py``), checks that each rendered file was attested with exactly the
+rendered content, so the person signs what they finalised."""
 from __future__ import annotations
 
 from ..attest import FILE_RE
@@ -21,15 +22,6 @@ def attested(e: RoleContext, r: Report) -> dict[str, str]:
     return out
 
 
-class Drafted(RoleHandler):
-    """A drafting role's publish run: G-PR1."""
-
-    async def guards(self, e: RoleContext, r: Report) -> list[str]:
-        if e.drafting is None or not r.ticket.drafting:
-            return []
-        return e.drafting.render_problems(e.cid, r.ticket, attested(e, r))
-
-
 @register
-class Explorer(Drafted):
+class Explorer(RoleHandler):
     roles = ("explorer",)

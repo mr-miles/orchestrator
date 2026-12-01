@@ -1,4 +1,92 @@
-{"x-format": "markdown",
- "description": "Numbered requirements, one REQ-<n> per bullet or heading.",
- "required_patterns": ["^\\s*(?:[-*]|#+)?\\s*\\**REQ-[0-9]+\\b"],
- "pattern_descriptions": ["at least one requirement line starting with REQ-<n>"]}
+{
+  "x-format": "markdown",
+  "description": "Requirements: one REQ-n block per requirement, each citing the intent items it comes from (QR1, QR2b). Replaces Legion's loose requirements schema in every workflow; REQ-n headings still satisfy the old REQ-<n> pattern.",
+  "title": {
+    "required": true
+  },
+  "sections": [
+    {
+      "key": "deferred",
+      "heading": "Deferred",
+      "required": false,
+      "format": "list",
+      "item_ref": {
+        "doc": "intent",
+        "sections": [
+          "outcomes",
+          "scenarios",
+          "in_scope"
+        ],
+        "note": "required"
+      },
+      "guidance": "Intent items this change won't meet, each with the reason after a dash: '- S-4 — needs the bank feed, phase 2'.",
+      "after_repeat": true
+    }
+  ],
+  "repeat": {
+    "id": "REQ",
+    "min": 1,
+    "fields": [
+      {
+        "key": "statement",
+        "label": "Statement",
+        "required": true,
+        "format": "prose",
+        "guidance": "One testable statement of what must be true."
+      },
+      {
+        "key": "from",
+        "label": "From",
+        "required": true,
+        "format": "list",
+        "item_ref": {
+          "doc": "intent",
+          "sections": [
+            "outcomes",
+            "scenarios",
+            "in_scope"
+          ]
+        },
+        "min_items": 1,
+        "guidance": "The intent items this requirement serves."
+      },
+      {
+        "key": "priority",
+        "label": "Priority",
+        "required": true,
+        "format": "choice",
+        "enum": [
+          "Must",
+          "Should",
+          "Could"
+        ],
+        "guidance": "Must: the change fails without it."
+      },
+      {
+        "key": "notes",
+        "label": "Notes",
+        "required": false,
+        "format": "prose",
+        "guidance": "Anything a planner should know."
+      }
+    ]
+  },
+  "completeness": [
+    {
+      "rule": "covers",
+      "targets": {
+        "doc": "intent",
+        "sections": [
+          "outcomes",
+          "scenarios",
+          "in_scope"
+        ]
+      },
+      "by": [
+        "repeat.from",
+        "deferred"
+      ],
+      "message": "Every outcome, scenario and in-scope item needs a requirement, or a reason it's deferred."
+    }
+  ]
+}

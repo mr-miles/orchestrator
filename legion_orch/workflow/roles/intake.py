@@ -6,7 +6,7 @@ import json
 from .. import guards
 from ..model import ReportStatus
 from ..view import RoleContext
-from .base import Report, RoleHandler, output, pointer, register
+from .base import Report, RoleHandler, output, register
 
 
 @register
@@ -19,10 +19,4 @@ class Intake(RoleHandler):
             rj = json.loads(risk or "")
         except ValueError as x:
             return [f"G-I2: risk is not JSON: {x}"]
-        v = guards.intake(req or "", rj, None, ReportStatus.DONE)
-        if sel := pointer(e, "selection"):
-            try:
-                v += guards.requirements_problems(req or "", json.loads(sel))
-            except ValueError as x:
-                v.append(f"G-DR4: selection is not JSON: {x}")
-        return v
+        return guards.intake(req or "", rj, None, ReportStatus.DONE)

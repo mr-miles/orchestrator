@@ -9,7 +9,7 @@
 - {pattern: "tickets/*/requirements.md", schema: requirements}
 - {pattern: "tickets/*/risk.json", schema: risk}
 - {pattern: "tickets/*/questions.md", schema: questions}
-- {pattern: "tickets/*/spec.md", schema: markdown}
+- {pattern: "tickets/*/spec.md", schema: spec}
 - {pattern: "tickets/*/specs/REQ-*.md", schema: delta-spec}
 - {pattern: "tickets/*/findings.json", schema: findings}
 - {pattern: "tickets/*/findings-review.json", schema: findings-review}

@@ -381,9 +381,12 @@ hooks and the `legion-workflow` skill all come from it). An unknown name is refu
 `design-review` is the default's skeleton with a `review` stage inserted before `intent`:
 `inspect` (`design-reviewer`, criterion `findings-review` by the `findings-reviewer`), then
 `select` (`selector`, criterion H-S, a sign-off of `selection`). The intent cites the selected
-findings in its Sources. The `intake` then takes `selection` as an input and writes one requirement per selected finding (G-DR4); `plan`,
+findings in its Sources (its completeness rule: every selected finding is cited). The `intake`
+then takes `selection` as an input and writes one requirement per selected finding, citing the
+intent's items; `plan`,
 `delivery`, `evaluate` and `release` follow as in the default, so only selected findings become
-builds. The stage's roles are §5.1a–§5.1c; the review's guards are G-DR1..G-DR4.
+builds. The stage's roles are §5.1a–§5.1c; the review's guards are G-DR1..G-DR3 (G-DR4,
+requirements citing findings, is retired: requirements cite only the intent).
 
 A **sign-off** (`human:signoff`) is a criterion of the work it checks. It names the outputs it
 signs (`signs: [spec, specs, oracle, environment, tickets]`), resolved against that work: its
@@ -613,6 +616,12 @@ request's `requester`) signs H-0; with none recorded, a decision owner does.
 
 ### 5.1 `intake` – the requirements (`requirements` ▸ `intake`)
 
+Like the explorer (§5.0b), intake is a drafting ticket: the requirements and the risk are drafted
+with the person; Finalise releases its publish run (G-PR1 applies), and an H-1 rejection returns
+it to them with the reason, never an attempt. Requirements are `REQ-n` blocks citing the intent's
+items ([`requirements`](assets/schemas/requirements.json): every intent outcome, scenario and
+in-scope item is cited or deferred).
+
 * **Soul:** `intake-analyst`  **Skills:** `harness-contract`, `docstore-protocol`, `attestation-format`, `risk-signals`, `blocked-protocol`
 * **Outputs:** `requirements` (`requirements.md`), `risk` (`risk.json`)
 
@@ -621,7 +630,6 @@ request's `requester`) signs H-0; with none recorded, a decision owner does.
 | G-I1 | `requirements` contains at least one requirement id `REQ-<n>`; ids are unique. |
 | G-I2 | `risk` has all 12 signals, each once, integer score 0–3, a rationale that is not blank (the shape is the [`risk`](assets/schemas/risk.json) schema's, enforced on write). |
 | G-I3 | If a `questions.md` is attested, every question is either answered in it or reported as `BLOCKED` (questions go to the human; nothing is guessed). |
-| G-DR4 | `design-review` only: every `REQ-<n>` block cites ≥1 finding id (`F-<n>`) that the `selection` selected, and every selected finding is cited by ≥1 requirement. |
 | H-1 | A decision owner signs `requirements` and `risk`; the pass fixes the tier (§3) and moves the pointers. A rejection reworks the intake with the reason. |
 
 ### 5.1a `design-reviewer` – the design findings (`review` ▸ `inspect`, `design-review` only)
@@ -659,9 +667,13 @@ Each finding is selected (with a reason) or dropped (with a reason). A decision 
 | ID | Rule |
 | --- | --- |
 | G-DR3 | Each finding is selected or dropped exactly once; a selected finding was reviewed `valid` and keeps the finding's evidence. |
-| H-S | A decision owner signs `selection`; the pass lets the intake start from it (§5.1, G-DR4). |
+| H-S | A decision owner signs `selection`; the pass lets the intake start from it (§5.1; the intent's Sources then cover it). |
 
 ### 5.2 `planner` – the design (`plan` ▸ `design`)
+
+A drafting ticket too (§5.0b): the spec is drafted with the person – a delta spec per live
+requirement is created for it, following the signed requirements – and published by its publish
+run; the critique's REWORK and an H-E1 rejection return it to them as feedback, never an attempt.
 
 * **Soul:** `architect-planner`  **Skills:** `harness-contract`, `docstore-protocol`, `attestation-format`, `plan-format`, `sandbox-environment`, `blocked-protocol`, `language-preferences`
 * **Inputs:** `requirements`, `risk`  **Outputs:** `spec` (`spec.md`), `specs` (a delta spec `specs/REQ-<n>.md` per requirement), `oracle` (`oracle.json`), `environment` (`environment.json`, §5.3a), `tickets` (`tickets.json`, the first replan: the builds under `delivery`, each with its criteria, then the integration; its decision about the skeleton's `scaffold` – its work, or cancelled –; additions to `evaluate` and `release`)
@@ -1445,6 +1457,8 @@ guards, because a per-file schema cannot express them.
 * [`run-assignment`](assets/schemas/run-assignment.json)
 * [`run-outcome`](assets/schemas/run-outcome.json)
 * [`selection`](assets/schemas/selection.json) – the selector's choice of findings
+* [`spec`](assets/schemas/spec.json) – the planner's overview (structured markdown; every live
+  requirement needs a finished delta spec)
 * [`text`](assets/schemas/text.json)
 * [`verification`](assets/schemas/verification.json)
 * [`work-implementer`](assets/schemas/work-implementer.json) – an implementer ticket's `work` (tickets)

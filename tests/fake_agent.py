@@ -112,69 +112,30 @@ def main():
              attestations=list(atts.values()), outputs={"intent": atts[f"{me}/intent.md"]})
 
     elif role == "intake":
-        req = write(f"{me}/requirements.md",
-                    "# Requirements\n\n- REQ-1: greet.txt says hello\n- REQ-2: bye.txt says goodbye\n")
-        signals = [{"name": n, "score": 0, "rationale": "not affected"} for n in (
-            "security", "authorization", "data_migration", "external_side_effect", "ui",
-            "performance", "infrastructure", "irreversible_action", "novelty_uncertainty",
-            "verification_quality")]
-        signals += [{"name": "public_api", "score": 2, "rationale": "files are the public API"},
-                    {"name": "scope_breadth", "score": 1, "rationale": "two files"}]
-        if "R3" in a["goal"]:
-            signals = [x for x in signals if x["name"] != "security"] + [
-                {"name": "security", "score": 3, "rationale": "pretend secrets are involved"}]
-        risk_doc = json.dumps({"signals": signals})
+        # the requirements were drafted with the person; this run publishes them as rendered
+        drafting = json.load(open(os.path.join(SB, "payload", "mcp.json")))["mcpServers"]["drafting"]
+        files = {f["path"]: f["content"] for f in
+                 call("publish_render", _url=drafting["url"], stage="requirements")["files"]}
+        risk_path = f"{me}/risk.json"
         # dry runs over MCP: they write and count nothing
+        check = call("docs_write", path=risk_path, content=files[risk_path], dry_run=True)
+        assert check["dry_run"] and check["version"] == 1 and not check["unchanged"], check
+        atts = {p: write(p, c) for p, c in files.items()}
+        assert atts[risk_path] == check["attestation"], (atts[risk_path], check)
+        req = atts[f"{me}/requirements.md"]
         bad = call("report", status="DONE", summary="requirements captured", attestations=[req],
                    outputs={"requirements": req}, dry_run=True)
         assert bad["dry_run"] and not bad["would_accept"] and not bad["accepted"], bad
         assert any(v.startswith("G-R4") for v in bad["violations"]), bad
-        check = call("docs_write", path=f"{me}/risk.json", content=risk_doc, dry_run=True)
-        assert check["dry_run"] and check["version"] == 1 and not check["unchanged"], check
-        risk = write(f"{me}/risk.json", risk_doc)
-        assert risk == check["attestation"], (risk, check)
-        out = {"requirements": req, "risk": risk}
-        ok = call("report", status="DONE", summary="requirements captured", attestations=[req, risk],
-                  outputs=out, dry_run=True)
+        out = {"requirements": req, "risk": atts[risk_path]}
+        ok = call("report", status="DONE", summary="requirements captured",
+                  attestations=list(atts.values()), outputs=out, dry_run=True)
         assert ok["would_accept"] and ok["attempts_left"] == a["attempts_left"], (ok, a)
         print(call("report", status="DONE", summary="requirements captured",
-                   attestations=[req, risk], outputs=out))
+                   attestations=list(atts.values()), outputs=out))
     elif role == "planner":
-        spec = write(f"{me}/spec.md", f"# Spec (attempt {attempt})\n\nWrite greet/bye files and docs.\n")
-        deltas = [write(f"{me}/specs/{r}.md", f"# {r} delta spec (attempt {attempt})\n\n## Current "
-                        f"behaviour\nmissing\n\n## Change\nadd it\n\n## Acceptance criteria\n- works\n")
-                  for r in ("REQ-1", "REQ-2")]
-        oracle = write(f"{me}/oracle.json", json.dumps({
-            "acceptance_tests": ["tests/acceptance/test_greet.sh"],
-            "acceptance_commands": ["sh tests/acceptance/test_greet.sh"],
-            "integration_commands": ["test -f docs/README.md"],
-            "criteria": [{"id": "AC-1", "requirement": "REQ-1", "text": "hello"},
-                         {"id": "AC-2", "requirement": "REQ-2", "text": "goodbye"}],
-            "surfaces": [{"id": "files", "description": "the repository files are the interface",
-                          "commands": ["test -f README.md"], "pins": ["README.md"]}]}))
-        env = write(f"{me}/environment.json", json.dumps({
-            "summary": "the default image", "profiles": {"default": {"tools": []}}, "roles": {},
-            "rationale": "no environment stage"}))
-        r3 = a["tier"] == "R3"
-        crit = ["verify", "review", *(["security", "architecture"] if r3 else []), "can-merge"]
-        kinds = {"verify": "controller:verify", "review": "agent:reviewer",
-                 "security": "agent:security", "architecture": "agent:architecture",
-                 "can-merge": "controller:can-merge"}
-
-        def build(tid, title, soul, reqs, files, verification, group, join=False):
-            return {"into": "builds", "group": group, "join": join, "ticket": {
-                "id": tid, "type": "agent:implementer", "goal": title, "inputs": ["spec", "specs"],
-                "work": {"soul": soul, "requirements": reqs, "files_modified": files,
-                         "instructions": title, "acceptance": [title], "verification": verification},
-                "criteria": [{"id": f"{c}:{tid}", "type": kinds[c]} for c in crit]}}
-        plan = {"add": [
-            build("T1", "write hello", "backend-engineer", ["REQ-1"], ["src/greet.txt"],
-                  ["grep -q hello src/greet.txt"], 0),
-            build("T2", "write goodbye", "senior-developer", ["REQ-2"], ["src/bye.txt"],
-                  ["grep -q goodbye src/bye.txt"], 0, join=True),
-            build("T3", "document", "senior-developer", ["REQ-1"], ["docs/"],
-                  ["test -f docs/README.md"], 1)],
-            "cancel": ["scaffold"]}                      # the repository has its tooling
+        drafting = json.load(open(os.path.join(SB, "payload", "mcp.json")))["mcpServers"]["drafting"]
+        files = call("publish_render", _url=drafting["url"], stage="spec")["files"]
         # the store refuses out-of-scope writes, and the agent sees why
         assert call("docs_schema", path=f"{me}/oracle.json")["schema"] == "oracle"
         try:
@@ -183,15 +144,18 @@ def main():
             raise AssertionError("a write outside the ticket's directory should have been refused")
         except RuntimeError as e:
             assert "G-W1" in str(e), e
-        tickets = write(f"{me}/tickets.json", json.dumps(plan))
-        print(call("report", status="DONE", summary="plan written",
-                   attestations=[spec, oracle, env, tickets] + deltas,
-                   outputs={"spec": spec, "specs": deltas, "oracle": oracle, "environment": env,
-                            "tickets": tickets}))
+        atts = {f["path"]: write(f["path"], f["content"]) for f in files}
+        print(call("report", status="DONE", summary="plan published",
+                   attestations=list(atts.values()),
+                   outputs={"spec": atts[f"{me}/spec.md"],
+                            "specs": [v for p, v in atts.items() if p.startswith(f"{me}/specs/")],
+                            "oracle": atts[f"{me}/oracle.json"],
+                            "environment": atts[f"{me}/environment.json"],
+                            "tickets": atts[f"{me}/tickets.json"]}))
     elif role == "critic":
         design = call("ticket_status", ticket="design")      # what it judges: every output
         plan = [x for v in design["outputs"].values() for x in (v if isinstance(v, list) else [v])]
-        if design["attempt"] == 1:
+        if any(x.endswith("/spec.md@1") for x in plan):      # the first spec: too thin
             data = {"verdict": "REWORK", "findings": [{
                 "severity": "WARNING", "confidence": "HIGH", "title": "spec too thin",
                 "fix": "expand spec", "attestations": [plan[0]]}]}

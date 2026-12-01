@@ -181,15 +181,121 @@ async def _intent(ce, ctl, port: int, requester: str | None) -> None:
     await _wait(ce, lambda: ctl.drafts._stage(ce.cid, "intent")["state"] == "accepted", "accepted")
 
 
+def _put(d, cid, agent, doc, key, content) -> None:
+    cur = d.read(cid, doc, [key])["sections"][0]
+    if cur["content"] != content:
+        d.section_set(agent, cid, doc, key, content, cur["hash"] or None)
+
+
+async def _finalised(ce, ctl, port: int, stage: str, ticket: str, role: str, draft) -> None:
+    """A drafted stage, as the person and the drafting agent leave it: ``draft(drafts, agent)``
+    written, any feedback dealt with, a play-back agreed; then Finalise through the API."""
+    from legion_orch.drafting import Actor
+    await _wait(ce, lambda: ce.st.tickets[ticket].status == "drafting", f"the {stage} stage")
+    d, iv, agent = ctl.drafts, ctl.interview, Actor.agent(role, ticket)
+    draft(d, agent)
+    for f in ctl.feedback.list(ce.cid, stage):
+        ctl.feedback.addressed(agent, ce.cid, f["path"], [p["id"] for p in f["points"]], "Revised.")
+    if "playback_missing" in [i["code"] for i in d.stage_check(ce.cid, stage)["issues"]]:
+        [q] = iv.ask(agent, ce.cid, [{"title": f"Is this the {stage}?", "body": "…",
+                                      "kind": "confirm",
+                                      "raised_by": {"kind": role, "ref": "playback"}}])["ids"]
+        iv.answer(Actor.user("miles"), ce.cid, q, {"value": "yes"}, iv.questions(ce.cid)[q]["hash"])
+    async with httpx.AsyncClient() as c:
+        r = await c.post(f"http://127.0.0.1:{port}/api/changes/{ce.cid}/drafts/stages/{stage}/finalise",
+                         json={"approver": "miles"})
+        assert r.status_code == 200, r.text
+
+
+def _requirements(ce):
+    """Two requirements citing the whole intent, and the risk (R3: pretend secrets)."""
+    def draft(d, agent):
+        if not d._doc(ce.cid, "requirements")["blocks"]:
+            cite = "\n".join(f"- {i}" for i in d.resolver(ce.cid).document("intent").ids(
+                ["outcomes", "scenarios", "in_scope"]))
+            for text in ("greet.txt says hello", "bye.txt says goodbye"):
+                d.block_add(agent, ce.cid, "requirements", text,
+                            {"statement": text, "from": cite, "priority": "Must"})
+        signals = [{"name": n, "score": 0, "rationale": "not affected"} for n in (
+            "security", "authorization", "data_migration", "external_side_effect", "ui",
+            "performance", "infrastructure", "irreversible_action", "novelty_uncertainty",
+            "verification_quality")]
+        signals += [{"name": "public_api", "score": 2, "rationale": "files are the public API"},
+                    {"name": "scope_breadth", "score": 1, "rationale": "two files"}]
+        if "R3" in ce.change.goal:
+            signals = [x for x in signals if x["name"] != "security"] + [
+                {"name": "security", "score": 3, "rationale": "pretend secrets are involved"}]
+        _put(d, ce.cid, agent, "risk", "content", json.dumps({"signals": signals}))
+    return draft
+
+
+def _spec(ce, overview: str):
+    """The spec overview (``overview``), the two delta specs and the plan's JSON documents."""
+    def draft(d, agent):
+        for key, content in {"overview": overview, "file_placement": "- src/greet.txt\n- src/bye.txt",
+                             "flow": "Each file holds its greeting.",
+                             "compatibility": "Nothing existing changes.",
+                             "failure_modes": "- A file is missing: its check fails."}.items():
+            _put(d, ce.cid, agent, "spec", key, content)
+        for req in ("REQ-1", "REQ-2"):
+            for key, content in {"current": "Nothing greets.", "change": "Add the file.",
+                                 "contracts": "```text\nsrc/*.txt: one line\n```",
+                                 "acceptance": "- Given the repo, when checked, then it holds."}.items():
+                _put(d, ce.cid, agent, f"specs/{req}", key, content)
+        _put(d, ce.cid, agent, "oracle", "content", json.dumps({
+            "acceptance_tests": ["tests/acceptance/test_greet.sh"],
+            "acceptance_commands": ["sh tests/acceptance/test_greet.sh"],
+            "integration_commands": ["test -f docs/README.md"],
+            "criteria": [{"id": "AC-1", "requirement": "REQ-1", "text": "hello"},
+                         {"id": "AC-2", "requirement": "REQ-2", "text": "goodbye"}],
+            "surfaces": [{"id": "files", "description": "the repository files are the interface",
+                          "commands": ["test -f README.md"], "pins": ["README.md"]}]}))
+        _put(d, ce.cid, agent, "environment", "content", json.dumps({
+            "summary": "the default image", "profiles": {"default": {"tools": []}}, "roles": {},
+            "rationale": "no environment stage"}))
+        r3 = ce.change.tier == "R3"
+        crit = ["verify", "review", *(["security", "architecture"] if r3 else []), "can-merge"]
+        kinds = {"verify": "controller:verify", "review": "agent:reviewer",
+                 "security": "agent:security", "architecture": "agent:architecture",
+                 "can-merge": "controller:can-merge"}
+
+        def build(tid, title, soul, reqs, files, verification, group, join=False):
+            return {"into": "builds", "group": group, "join": join, "ticket": {
+                "id": tid, "type": "agent:implementer", "goal": title, "inputs": ["spec", "specs"],
+                "work": {"soul": soul, "requirements": reqs, "files_modified": files,
+                         "instructions": title, "acceptance": [title], "verification": verification},
+                "criteria": [{"id": f"{c}:{tid}", "type": kinds[c]} for c in crit]}}
+        _put(d, ce.cid, agent, "tickets", "content", json.dumps({"add": [
+            build("T1", "write hello", "backend-engineer", ["REQ-1"], ["src/greet.txt"],
+                  ["grep -q hello src/greet.txt"], 0),
+            build("T2", "write goodbye", "senior-developer", ["REQ-2"], ["src/bye.txt"],
+                  ["grep -q goodbye src/bye.txt"], 0, join=True),
+            build("T3", "document", "senior-developer", ["REQ-1"], ["docs/"],
+                  ["test -f docs/README.md"], 1)],
+            "cancel": ["scaffold"]}))                      # the repository has its tooling
+    return draft
+
+
+async def _to_h1_and_spec(ce, ctl, port) -> None:
+    """Requirements drafted, finalised, published, signed (H-1); the spec drafted twice – the
+    critique sends the first back as feedback – up to H-E1."""
+    await _finalised(ce, ctl, port, "requirements", "intake", "intake", _requirements(ce))
+    await _signoff(ce, "H-1")
+    await _wait(ce, lambda: ce.change.tier is not None, "the tier, from the signed risk")
+    await _finalised(ce, ctl, port, "spec", "design", "planner", _spec(ce, "Write the files."))
+    await _finalised(ce, ctl, port, "spec", "design", "planner",
+                     _spec(ce, "Write greet and bye files, and their docs."))
+    assert [f["source"] for f in ctl.feedback.list(ce.cid, "spec", status=None)] == ["critic"]
+    assert ce.st.tickets["design"].attempt == 1         # rework went to the person: no attempt
+    await _wait(ce, lambda: "H-E1" in ce.signoffs_waiting(), "H-E1", 90)
+
+
 async def _drive(ce, ctl=None, port=None, requester=None):
     t = ce.st.tickets
     if ctl is not None:
         await _intent(ce, ctl, port, requester)
-    await _signoff(ce, "H-1")
-    await _wait(ce, lambda: ce.change.tier is not None, "the tier, from the signed risk")
+        await _to_h1_and_spec(ce, ctl, port)
     assert ce.change.tier == "R2"               # public_api=2 floor
-    await _wait(ce, lambda: "H-E1" in ce.signoffs_waiting(), "H-E1")
-    assert t["design"].attempt == 2             # the critique forced one rework
     with pytest.raises(WorkflowError, match="not a decision owner"):
         await ce.human_action("H-E1", "approve", "mallory")
     await ce.human_action("H-E1", "approve", "miles")
@@ -240,8 +346,7 @@ async def _r3_workflow(tmp_path):
         ce = await ctl.start_change("R3: say hello and goodbye", "app")
         t = ce.st.tickets
         await _intent(ce, ctl, port, None)
-        await _signoff(ce, "H-1")
-        await _wait(ce, lambda: ce.change.tier is not None, "the tier, from the signed risk")
+        await _to_h1_and_spec(ce, ctl, port)
         assert ce.change.tier == "R3" and "baseline" in t and "H-2b" in t
         await _signoff(ce, "H-E1")
         await _signoff(ce, "H-2")
@@ -495,7 +600,8 @@ async def test_document_listing_hides_controller_records_unless_asked(tmp_path):
         default = [d["path"] for d in (await c.get(f"/api/docs?prefix={prefix}")).json()]
         every = [d["path"] for d in (await c.get(f"/api/docs?prefix={prefix}&all=1")).json()]
     mine = [p for p in default if p.startswith(prefix + "tickets/intake/")]
-    assert mine == [prefix + "tickets/intake/requirements.md", prefix + "tickets/intake/risk.json"]
+    assert {prefix + "tickets/intake/requirements.md", prefix + "tickets/intake/risk.json",
+            prefix + "tickets/intake/questions.md"} <= set(mine)              # as rendered
     assert prefix + "tickets/explore/intent.md" in default      # the intent, as published
     assert prefix + "tickets/H-0/signoff.json" in default
     control = set(every) - set(default)

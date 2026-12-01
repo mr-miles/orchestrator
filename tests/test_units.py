@@ -290,8 +290,8 @@ def test_agents_cannot_write_other_changes_or_control(tmp_path):
     ce = Reports(ChangeCore(svc, StubHost(), "c1"), lifecycle=None, roles=None)  # writes need neither
     run = Run(id="r0001", ticket="design", role="planner", soul="s", attempt=1,
               write_scope=["changes/c1/tickets/design/"])
-    assert ce.docs_write(run, "tickets/design/spec.md", "x", None).path == \
-        "changes/c1/tickets/design/spec.md"
+    assert ce.docs_write(run, "tickets/design/notes.md", "x", None).path == \
+        "changes/c1/tickets/design/notes.md"
     run.write_scope = ["changes/c1/tickets/design/", "changes/c1/"]   # even a broad scope can't
     for bad in ("changes/c2/tickets/design/spec.md", "control/x.json",
                 "control/runs/r0001/assignment.json", "control/verifications/v1/record.json"):
@@ -325,7 +325,7 @@ def test_review_panels():
 def test_docstore_check_makes_every_write_check_and_writes_nothing():
     from legion_orch.store import SchemaViolation
     d = _store()
-    spec = "changes/c1/tickets/design/spec.md"
+    spec = "changes/c1/tickets/design/notes.md"
     c = d.check(spec, "one")
     assert (c.attestation, c.unchanged, c.schema) == (f"file:{spec}@1", False, "markdown")
     assert d.latest_version(spec) is None          # nothing written
@@ -335,9 +335,13 @@ def test_docstore_check_makes_every_write_check_and_writes_nothing():
     assert d.check(spec, "two", base_version=1).version == 2
     with pytest.raises(VersionConflict, match="G-W2"):
         d.check(spec, "two")                       # base missing
-    with pytest.raises(SchemaViolation, match="G-W3.*missing heading 'Change'"):
+    from legion_orch.store import MapResolver
+    with pytest.raises(SchemaViolation, match="G-W3.*Change hasn't been written"):
         d.check("changes/c1/tickets/design/specs/REQ-1.md",
-                "# x\n## Current behaviour\n## Acceptance criteria\n")
+                "# x\n\n## Current behaviour\n\nx\n\n## Acceptance criteria\n\n- **AC-1** y\n",
+                resolver=MapResolver({}))
+    with pytest.raises(SchemaViolation, match="checks references to other documents"):
+        d.check("changes/c1/tickets/design/specs/REQ-1.md", "# x\n")    # structured: needs them
     with pytest.raises(DocStoreError, match="invalid document path"):
         d.check("../x.md", "x")
     assert d.latest_version(spec) == 1
@@ -357,9 +361,11 @@ def test_store_enforces_bound_schemas():
                 base_version=1)
     with pytest.raises(SchemaViolation, match="bound to schema 'oracle', not 'json'"):
         d.write(path, _j.dumps(ORACLE), author="r1", role="planner", base_version=1, schema="json")
-    with pytest.raises(SchemaViolation, match="missing heading 'Change'"):
+    from legion_orch.store import MapResolver
+    with pytest.raises(SchemaViolation, match="Change hasn't been written"):
         d.write("changes/c1/tickets/design/specs/REQ-1.md",
-                "# x\n## Current behaviour\n## Acceptance criteria\n", author="r1", role="planner")
+                "# x\n\n## Current behaviour\n\nx\n\n## Acceptance criteria\n\n- **AC-1** y\n",
+                author="r1", role="planner", resolver=MapResolver({}))
     run = {"ticket": "T1", "role": "planner", "soul": "s", "attempt": 1,
            "created_at": "2026-11-23T00:00:00.000Z"}
     d.write("changes/c1/control/runs/r0001/assignment.json", _j.dumps(run), author="controller",
