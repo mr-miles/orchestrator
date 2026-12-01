@@ -106,3 +106,118 @@ async def test_h0_is_signed_by_the_requester(f: Flow):
     await f.intake()
     with pytest.raises(WorkflowError, match="not a decision owner"):
         await f.signoff("H-1", approver="sam")                 # H-1 stays the owners'
+
+
+# --------------------------------------------------------------------------- Reopen (03 § 6)
+async def _intent_then_hold(f: Flow) -> None:
+    """The intent signed; the requirements stage opened but left with the person."""
+    f.auto_draft = False
+    await f.explore()
+    assert f.status("intake") == "drafting"
+
+
+async def _resign_intent(f: Flow, ticket: str, why: str | None) -> None:
+    """The reopened intent finalised again (``why``: a changed Why) and signed at H-0's copy."""
+    from legion_orch.drafting import Actor
+    agent, d, iv, cid = Actor.agent("explorer", ticket), f.ctl.drafts, f.ctl.interview, f.ce.cid
+    if why:
+        d.section_set(agent, cid, "intent", "why", why,
+                      d.read(cid, "intent", ["why"])["sections"][0]["hash"])
+    if "playback_missing" in [i["code"] for i in d.stage_check(cid, "intent")["issues"]]:
+        [q] = iv.ask(agent, cid, [{"title": "Is this the intent?", "body": "…", "kind": "confirm",
+                                   "raised_by": {"kind": "explorer", "ref": "playback"}}])["ids"]
+        iv.answer(Actor.user("miles"), cid, q, {"value": "yes"}, iv.questions(cid)[q]["hash"])
+    await f.ce.finalise_stage("intent")
+    await f.settle()
+    await f.publish(ticket, "intent", {"intent": f"tickets/{ticket}/intent.md"})
+    signoff = next(c for c in f.ticket(ticket).criteria)
+    await f.signoff(signoff)
+
+
+@scenario(intent=False)
+async def test_reopening_the_intent_freezes_the_later_stage_until_it_is_signed_again(f: Flow):
+    await _intent_then_hold(f)
+    stage = lambda s: f.ctl.drafts._stage(f.ce.cid, s)              # noqa: E731
+    out = await f.ce.reopen_stage("intent", "S-2 is unclear")
+    await f.settle()
+    assert "explore.2" in out.note and f.status("explore.2") == "drafting"
+    assert (stage("intent")["state"], stage("intent")["ticket_id"]) == ("drafting", "explore.2")
+    assert stage("requirements")["state"] == "frozen" and stage("requirements")["needs_review"]
+    from legion_orch.drafting import Actor, DraftError
+    with pytest.raises(DraftError) as e:                       # the old ticket is superseded
+        f.ctl.drafts.section_set(Actor.agent("explorer", "explore"), f.ce.cid, "intent", "why",
+                                 "x", "y")
+    assert e.value.code == "stale_ticket"
+    assert f.ticket("explore.2").findings == ["S-2 is unclear"]
+    await _resign_intent(f, "explore.2", "Nobody says hello today, and that hurts.")
+    assert stage("intent")["state"] == "accepted"
+    st = stage("requirements")                                  # intake was never passed:
+    assert st["state"] == "drafting" and st["needs_review"]    # it goes on, to be reviewed
+    assert f.status("intake") == "drafting" and "intake.2" not in f.ce.st.tickets
+
+
+@scenario(intent=False)
+async def test_reopening_a_signed_stage_redoes_what_consumed_it(f: Flow):
+    await f.explore()
+    await f.intake()
+    f.auto_draft = False                                         # leave the spec with the person
+    await f.signoff("H-1")                                       # requirements signed
+    await f.ce.reopen_stage("intent")
+    await f.settle()
+    assert f.ctl.drafts._stage(f.ce.cid, "spec")["state"] == "frozen"
+    await _resign_intent(f, "explore.2", "Nobody greets the user, which is rude.")
+    # the intent changed: the stale rule redoes intake (a new instance, on its existing drafts)
+    assert f.status("intake.2") == "drafting"
+    st = f.ctl.drafts._stage(f.ce.cid, "requirements")
+    assert (st["state"], st["ticket_id"], st["needs_review"]) == ("drafting", "intake.2", True)
+    assert f.ctl.drafts._doc(f.ce.cid, "requirements")["blocks"][0]["id"] == "REQ-1"
+
+
+@scenario(intent=False)
+async def test_feedback_from_intake_reopens_the_intent(f: Flow):
+    from legion_orch.drafting import Actor
+    await _intent_then_hold(f)
+    out = f.ctl.feedback.raise_(Actor.agent("intake", "intake"), f.ce.cid, "intent",
+                                [{"text": "S-1 doesn't say who runs the program.", "refs": ["S-1"]}])
+    await f.settle()
+    doc = f.ce.docs.read(f"changes/{f.ce.cid}/{out['path']}")
+    assert doc.schema == "feedback" and "S-1" in doc.content
+    assert f.status("explore.2") == "drafting"
+    assert f.ctl.drafts._stage(f.ce.cid, "requirements")["state"] == "frozen"
+    assert [x["code"] for x in f.ctl.drafts.stage_check(f.ce.cid, "intent")["issues"]] == [
+        "feedback_open"]
+
+
+@scenario()
+async def test_reopen_is_refused_once_delivery_has_started(f: Flow):
+    from legion_orch.drafting import DraftError
+    await f.to_build()
+    with pytest.raises(DraftError) as e:
+        await f.ce.reopen_stage("intent")
+    assert e.value.code == "delivery_started"
+    with pytest.raises(DraftError):
+        await f.ce.reopen_stage("spec")                 # not accepted? or delivery: refused
+
+
+@scenario(intent=False)
+async def test_drafts_raise_attention_items(f: Flow):
+    from legion_orch.drafting import Actor
+    agent, cid = Actor.agent("explorer", "explore"), f.ce.cid
+    titles = lambda: [i.title for i in f.ce.attention_items if i.kind == "draft"]  # noqa: E731
+    f.ctl.interview.ask(agent, cid, [{"title": "Who?", "body": "b", "kind": "free_text",
+                                      "sections": []}])
+    async with f.ce.lock:
+        f.ce.save()
+    assert titles() == ["1 question waiting for you (intent)"]
+    th = f.ctl.drafts.comment_start(Actor.user("miles", "t"), cid, "intent", "why", "Why?")
+    f.ctl.drafts.comment_reply(agent, cid, th["thread"]["thread"], "Because.")
+    await f.draft_intent()                   # (answers its own play-back; Q-1 still open)
+    async with f.ce.lock:
+        f.ce.save()
+    assert "The agent replied to your comment" in titles()
+    q = f.ctl.interview.questions(cid)["Q-1"]
+    f.ctl.interview.answer(Actor.user("miles"), cid, "Q-1", {"text": "Me."}, q["hash"])
+    async with f.ce.lock:
+        f.ce.save()
+    assert "Ready to finalise (intent)" in titles()
+    assert all(i.blocking for i in f.ce.attention_items if i.title.startswith("Ready"))

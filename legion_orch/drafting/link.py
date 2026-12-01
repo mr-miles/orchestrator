@@ -35,6 +35,8 @@ class DraftingLink:
     def __init__(self, store: DraftStore, interview: Interview | None = None,
                  feedback: Feedback | None = None, write: Write | None = None):
         self.store, self.interview, self.feedback, self.write = store, interview, feedback, write
+        # (change, stage, trigger, detail): wakes the stage's agent (turns.py)
+        self.on_event: Callable[[str, str, str, str | None], None] = lambda *a: None
 
     @staticmethod
     def stage_of(ticket: Any) -> str | None:
@@ -49,11 +51,14 @@ class DraftingLink:
         st = self.store._stage(change, stage)
         if st["state"] == "not_started" or st["ticket_id"] != ticket.id:
             self.store.open_stage(change, stage, ticket.id)
+            if st.get("reopening"):
+                self.store.set_stage(change, stage, reopening=False)
         elif st["state"] != "drafting":
             self.store.set_stage(change, stage, state="drafting")
         if stage == "spec":
             self.sync_delta_specs(change)
         if not findings:
+            self.on_event(change, stage, "stage_opened", None)
             return
         if source in FEEDBACK_SOURCE and self.feedback is not None:
             n = len(self.feedback._rows(change)) + 1
@@ -62,6 +67,7 @@ class DraftingLink:
             if self.write is not None:
                 self.write(change, path, render_feedback_md(stage, FEEDBACK_SOURCE[source], points))
             self.feedback.received(change, stage, FEEDBACK_SOURCE[source], path, points)
+            self.on_event(change, stage, "feedback", source)
         else:
             reason = "; ".join(findings)[:500]
             self.store.set_stage(change, stage, note=f"Publishing didn't work: {reason}. "
@@ -77,14 +83,40 @@ class DraftingLink:
         live = [(b.id, b.title) for b in rules.parse(text).blocks]
         return self.store.sync_delta_specs(change, live)
 
+    def freeze_after(self, change: str, stage: str) -> None:
+        """An earlier stage reopened: every later stage that has started waits (06)."""
+        names = list(self.store._stages(change))
+        self.store.set_stage(change, stage, reopening=True)    # until its new ticket opens
+        for name in names[names.index(stage) + 1:]:
+            st = self.store._stage(change, name)
+            if st["state"] != "not_started":
+                self.store.set_stage(change, name, state="frozen", needs_review=True)
+
+    def unfreeze_after(self, change: str, stage: str) -> None:
+        names = list(self.store._stages(change))
+        self.store.set_stage(change, stage, reopening=False)
+        for name in names[names.index(stage) + 1:]:
+            if self.store._stage(change, name)["state"] == "frozen":
+                self.store.set_stage(change, name, state="thawing")
+
     def sync(self, change: str, tickets: Mapping[str, Any]) -> None:
-        """Each opened stage's state follows its current ticket (06 § Stage states)."""
+        """Each opened stage's state follows its current ticket (06 § Stage states). A frozen
+        stage thaws once every earlier stage is accepted again: it follows its ticket, keeps
+        ``needs_review``, and its agent hears ``upstream_changed``."""
         try:
             stages = self.store._stages(change)
         except DraftError:
             return
+        accepted = True
         for name, st in stages.items():
             x = tickets.get(st["ticket_id"]) if st["ticket_id"] else None
+            if st["state"] == "frozen" and accepted:
+                st = self.store.set_stage(change, name, state="thawing")
+                if x is not None and str(x.status) == "drafting":
+                    self.on_event(change, name, "upstream_changed", None)
+            stage_accepted = not st.get("reopening") and (st["state"] == "accepted" or (
+                x is not None and STATE_OF_STATUS.get(str(x.status)) == "accepted"))
+            accepted = accepted and stage_accepted
             if x is None or st["state"] == "frozen":
                 continue
             want = STATE_OF_STATUS.get(str(x.status))
@@ -94,7 +126,46 @@ class DraftingLink:
             if want == "awaiting_signoff":
                 extra["published_rev"] = self.store._rev(change)
                 extra["note"] = None
+            if want == "accepted" and st["state"] == "awaiting_signoff":    # signed again
+                extra["needs_review"] = False
             self.store.set_stage(change, name, **extra)
+
+    def attention(self, change: str) -> list[dict]:
+        """What needs the person in the stages being drafted (03 § 9): questions waiting, open
+        feedback, a stage ready to finalise, the agent's replies to their comments."""
+        out: list[dict] = []
+        try:
+            stages = self.store._stages(change)
+        except DraftError:
+            return out
+        qs = list(self.interview.questions(change).values()) if self.interview else []
+        for name, st in stages.items():
+            if st["state"] != "drafting":
+                continue
+            base = {"ticket": st["ticket_id"], "blocking": True}
+            waiting = [q for q in qs if q["stage"] == name and q["status"] == "open"]
+            if waiting:
+                n = len(waiting)
+                out.append(base | {"detail": f"{name}:questions",
+                                   "title": f"{n} question{'s' if n > 1 else ''} waiting for you "
+                                            f"({name})",
+                                   "since": min(q["asked_at"] for q in waiting)})
+            for f in (self.feedback.list(change, name) if self.feedback else []):
+                out.append(base | {"detail": f"{name}:feedback:{f['path']}",
+                                   "title": f"Sent back ({name}): from {f['source']}",
+                                   "reason": "; ".join(p["text"] for p in f["points"]),
+                                   "since": f["at"]})
+            if not waiting and self.store.stage_check(change, name)["complete"]:
+                out.append(base | {"detail": f"{name}:ready", "title": f"Ready to finalise ({name})",
+                                   "since": str(st.get("published_rev") or 0)})
+        for t in self.store.comments_list(change):
+            last = t["messages"][-1]
+            if last["actor"]["kind"] == "agent":
+                out.append({"ticket": None, "blocking": False,
+                            "detail": f"comment:{t['thread']}:{len(t['messages'])}",
+                            "title": "The agent replied to your comment", "reason": last["text"],
+                            "since": last["at"]})
+        return out
 
     def finalisable(self, change: str, stage: str) -> str:
         """Check a stage may be finalised; freeze it. Returns the ticket to release."""

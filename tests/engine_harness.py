@@ -324,6 +324,7 @@ class Flow:
         self.ctl = Controller(self.cfg, runner=self.runner, builder=self.builder)
         self.auto_draft = True       # requirements and spec drafted and finalised as they open
         self._auto_drafting(self.ctl)
+        self.ctl.drafting_turns.enabled = False    # tests play the agents' drafting themselves
         self.ctls = [self.ctl]         # every controller started (restarts too): stopped at the end
         self.ce: ChangeEngine = None   # type: ignore[assignment]
 
@@ -365,6 +366,7 @@ class Flow:
         ``recover``: and what start() does next (live runs ended, tickets taken up again)."""
         ctl = Controller(self.cfg, runner=self.runner, builder=self.builder)
         self._auto_drafting(ctl)
+        ctl.drafting_turns.enabled = False
         self.ctls.append(ctl)
         ctl.load()
         await ctl.adopt_sandboxes()

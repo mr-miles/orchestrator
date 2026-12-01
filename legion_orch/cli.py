@@ -156,10 +156,11 @@ def cmd_setup_openshell(cfg: Config, args) -> int:
 
     import yaml
 
+    from .drafting.mcp import DRAFTING_TOOLS
     from .sandbox import provider_profiles, setup_commands, setup_workspace
     from .sandbox.profile import profile_file
     from .server import MCP_TOOLS
-    profiles = provider_profiles(cfg, list(MCP_TOOLS))
+    profiles = provider_profiles(cfg, list(MCP_TOOLS), list(DRAFTING_TOOLS))
     out = Path(args.out)
     if args.apply:       # import or update each profile; create its provider if missing
         run = lambda cmd, probe: subprocess.run(cmd, capture_output=probe, text=True)

@@ -24,7 +24,8 @@ REASON_MAX = 300           # escalation reasons can quote agent output: keep not
 
 GATE, ESCALATION, PAUSED = "gate", "escalation", "paused"
 CHANGE_ENDED, QUESTION, RETROSPECTIVE = "change_ended", "question", "retrospective"
-KINDS = (GATE, ESCALATION, PAUSED, QUESTION, CHANGE_ENDED, RETROSPECTIVE)
+DRAFT = "draft"                # the drafting workspace: questions, feedback, ready to finalise
+KINDS = (GATE, ESCALATION, PAUSED, QUESTION, CHANGE_ENDED, RETROSPECTIVE, DRAFT)
 
 
 class AttentionItem(BaseModel):
@@ -92,6 +93,13 @@ def items(e: ChangeView) -> list[AttentionItem]:
                                  detail=str(ch.status), title=f"Change {verb}",
                                  reason=_clip(ch.ended.reason or "") if ch.ended else "",
                                  since=(ch.ended.at if ch.ended else "") or "", blocking=False))
+    link = getattr(e, "drafting", None)
+    if link is not None and ch.status == ChangeStatus.ACTIVE:
+        for d in link.attention(ch.id):
+            out.append(AttentionItem(change=ch.id, goal=goal, ticket=d["ticket"], kind=DRAFT,
+                                     detail=d["detail"], title=d["title"],
+                                     reason=_clip(d.get("reason", "")), since=d["since"],
+                                     blocking=d["blocking"]))
     for t in e.hooks.values():               # a side process's result: the retrospective's
         if t.type == f"agent:{RETROSPECTIVE}" and t.status == Status.PASSED:
             out.append(AttentionItem(change=ch.id, goal=goal, ticket=t.id, kind=RETROSPECTIVE,

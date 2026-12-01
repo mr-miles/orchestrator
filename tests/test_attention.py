@@ -59,11 +59,11 @@ async def test_a_signoff_is_raised_once_and_resolved_with_its_wait(f: Flow):
     assert (item.kind, item.ticket, item.blocking) == ("gate", "H-1", True)
     assert item.since == f.ticket("H-1").since and item.since
     f.ce.save()                                   # saving again raises nothing new
-    msgs = [e["message"] for e in _events(f, "attention") if "H-0" not in e["message"]]
-    assert msgs == [f"raised: {item.title}"]      # (H-0, the intent's, was raised and resolved)
+    msgs = [e["message"] for e in _events(f, "attention") if e["ticket"] == "H-1"]
+    assert msgs == [f"raised: {item.title}"]      # (the intent's and the drafts' come and go)
     await f.signoff("H-1")
     resolved = [e["message"] for e in _events(f, "attention")
-                if e["message"].startswith("resolved") and "H-0" not in e["message"]]
+                if e["message"].startswith("resolved") and e["ticket"] == "H-1"]
     assert len(resolved) == 1 and resolved[0].endswith(item.title) and " after " in resolved[0]
     assert not any(i.ticket == "H-1" for i in f.ce.attention_items)
 
@@ -220,7 +220,7 @@ async def test_a_restart_does_not_raise_or_notify_again(tmp_path):
     await asyncio.sleep(0.2)
     assert len(_sent(out)) == 1
     assert len([e for e in ce2.timeline_events() if e["kind"] == "attention"
-                and "H-0" not in e["message"]]) == 1
+                and e["ticket"] == "H-1"]) == 1
     ctl2.notifier.remind(ctl2.attention_items())   # seeded at start-up: not due yet
     await asyncio.sleep(0.2)
     assert len(_sent(out)) == 1

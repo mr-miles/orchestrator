@@ -95,7 +95,20 @@ def owner_attempt(a) -> int:
 PLAN = "tickets/design"
 
 
+def drafting_turn(prompt: str) -> None:
+    """A drafting turn (a consult variant): the drafting tools, no task, no report."""
+    servers = json.load(open(os.path.join(SB, "payload", "mcp.json")))["mcpServers"]
+    url = servers["drafting"]["url"]
+    ov = call("draft_overview", _url=url)
+    why = prompt.split("Why you were woken: ", 1)[1].split("\n", 1)[0]
+    call("notes_append", _url=url, text=f"- turn for {ov['your_stage']}: {why}")
+    call("activity_post", _url=url, text=f"Read the {ov['your_stage']} stage")
+
+
 def main():
+    prompt = open(os.path.join(SB, "payload", "prompt.md")).read()
+    if prompt.startswith("# A drafting turn"):
+        return drafting_turn(prompt)
     work = call("inbox")["tasks"][0]                    # the orchestrator's task: the assignment
     assert work["from"] == "orchestrator" and work["kind"] == "work", work
     a = work["assignment"]

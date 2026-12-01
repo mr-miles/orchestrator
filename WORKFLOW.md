@@ -246,6 +246,7 @@ all use. Nothing here gates the workflow; it only says what is waiting.
 | `question` | an agent asked the humans (A2A `ask_human`), or a build asked for more files (`request_scope`, §5.6) | yes |
 | `change_ended` | the change is `READY` or `ABANDONED` | no (inbox) |
 | `retrospective` | a retrospective report is ready (each attempt is a new item) | no (inbox) |
+| `draft` | a stage being drafted needs the person (§5.0b): questions waiting, feedback sent back, ready to finalise; or the agent replied to a comment (inbox) | yes / no |
 
 **Needs you** lists the blocking items: they stay until the decision is made. The **inbox** holds
 the others: nothing waits for them, and the UI keeps which ones this browser has read.
@@ -603,6 +604,26 @@ with `outputs: {intent}`. A failed criterion (H-0 rejected) or a publish run tha
 sends the ticket back to `drafting` with the reason – never an attempt, never the `repeated`
 rule – and the reason reaches the workspace as feedback. The change's `requester` (the start
 request's `requester`) signs H-0; with none recorded, a decision owner does.
+
+**Drafting turns.** While a ticket is held in `drafting`, its agent works in *drafting turns*:
+a consult variant (`run.consult`, `run.drafting`) – never an attempt, never a report – with the
+full built-in tools and both MCP servers (`/mcp`, `/drafting/mcp`; the gateway's second
+`legion-mcp` endpoint allowlists the drafting tools). The first turn starts the agent fresh with
+its assignment; later ones resume its session in place. The drafting workspace decides when:
+answers (debounced 30 s, at most 2 minutes), leaving the Interview, "That's all for now", a
+comment, a mode switch, feedback, the stage opening. One turn at a time per stage; a failed one
+is retried once.
+
+**Reopen.** An accepted stage reopens (the person, or feedback from a later stage) as a
+**replan**: a new instance of its drafting ticket (`explore.2`, with a copy of its sign-off)
+before the change's next unfinished group; later stages wait (`frozen`). Signed again with a
+different version, the stale rules redo what consumed it (`agent:intake`, `agent:planner`:
+`redo`) on its existing drafts. Refused once a ticket of `delivery` has left `pending`.
+
+**Feedback.** Intake and the planner raise feedback on an earlier stage (`feedback_raise`); the
+critic's REWORK and a rejected sign-off's reason become feedback for their stage. Each is a
+`feedback` document in the store; the stage it concerns is relaunched, and it can't be finalised
+while a point is open.
 
 * **Guards:** G-PR1 – every file `publish_render` rendered is attested, each with exactly the
   rendered content (the person signs what they finalised).

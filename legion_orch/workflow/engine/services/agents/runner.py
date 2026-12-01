@@ -158,6 +158,17 @@ class AgentRunner:
                                  "orchestrator's message", run.ticket, run.id)
                 c.save()
 
+    async def drafting_turn(self, ticket_id: str, role: str, stage: str, mode: str,
+                            reasons: str) -> bool:
+        """A drafting turn (``AgentRuns.drafting_turn``), in a dispatcher slot."""
+        ready = lambda: self.sandboxes.environment_built(role)  # noqa: E731
+        return await self.dispatcher.run(_TurnWork(
+            ready, lambda: self.agents.drafting_turn(ticket_id, role, stage, mode, reasons)))
+
+    def turn_lock(self, ticket_id: str, role: str):
+        """Held while the agent takes a turn of its own (a consult, a drafting turn)."""
+        return self.sandboxes.answerer.lock(ticket_id, role)
+
     async def turn(self, ticket_id: str, role: str, sender: str, text: str,
                    task_id: str | None = None) -> str:
         """An agent not running answers ``text`` (the message's ``task_id``) in a turn of its

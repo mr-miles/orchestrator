@@ -160,6 +160,12 @@ async def _intent(ce, ctl, port: int, requester: str | None) -> None:
     from legion_orch.drafting import Actor
     await _wait(ce, lambda: ce.st.tickets["explore"].status == "drafting", "the intent stage")
     agent, d = Actor.agent("explorer", "explore"), ctl.drafts
+    # the stage opening woke the explorer: a drafting turn (a consult run, both MCP servers)
+    notes = lambda: d.read(ce.cid, "notes")["sections"][0]["content"]     # noqa: E731
+    await _wait(ce, lambda: "turn for intent: stage_opened" in notes(), "the first drafting turn", 60)
+    turn = next(r for r in ce.runs.values() if r.ticket == "explore" and r.drafting)
+    await _wait(ce, lambda: turn.status != "ACTIVE", "the first drafting turn's end", 60)
+    assert turn.consult and turn.status == "ACCEPTED" and not ce.st.tickets["explore"].attempt
     for key, content in INTENT.items():
         d.section_set(agent, ce.cid, "intent", key, content, None)
     [q] = ctl.interview.ask(agent, ce.cid, [{

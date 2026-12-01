@@ -37,9 +37,11 @@ from .templates import (
 )
 
 
-def provider_profiles(cfg: Config, mcp_tools: list[str]) -> dict[str, dict[str, Any]]:
-    """The controller's provider profiles, by id."""
-    values = base_values(cfg, mcp_tools=mcp_tools)
+def provider_profiles(cfg: Config, mcp_tools: list[str],
+                      drafting_tools: list[str] | None = None) -> dict[str, dict[str, Any]]:
+    """The controller's provider profiles, by id. ``drafting_tools``: the drafting MCP server's
+    tools, allowed on its endpoint (``/drafting/mcp``; none: that endpoint allows no tool)."""
+    values = base_values(cfg, mcp_tools=mcp_tools, drafting_tools=list(drafting_tools or []))
     return {
         MCP_PROFILE: render(cfg, "mcp_profile", values | {"PROFILE_ID": MCP_PROFILE}),
         A2A_PROFILE: render(cfg, "a2a_profile", values | {"PROFILE_ID": A2A_PROFILE}),
