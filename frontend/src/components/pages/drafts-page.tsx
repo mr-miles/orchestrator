@@ -13,6 +13,7 @@ import { useFetch } from '@/hooks/use-fetch'
 import { STAGE_LABEL } from '@/lib/drafts'
 import { waitingText, type DraftRow } from '@/lib/drafts-view'
 import { formatHash } from '@/lib/route'
+import { useSettings } from '@/lib/settings'
 import type { Attention, ChangeSummary } from '@/lib/types'
 
 /** Workloads → Drafts (09): every change with an active draft, its stage, progress and what it
@@ -30,9 +31,13 @@ export function DraftsPage({
     .filter((i) => i.kind === 'draft')
     .map((i) => i.key)
     .join()
+  const { approver } = useSettings()
   const { data, error } = useFetch(
-    () => fetch('/api/drafts').then((r) => r.json() as Promise<{ drafts: DraftRow[] }>),
-    `${key}:${changes.length}`,
+    () =>
+      fetch(`/api/drafts?viewer=${encodeURIComponent(approver)}`).then(
+        (r) => r.json() as Promise<{ drafts: DraftRow[] }>,
+      ),
+    `${key}:${changes.length}:${approver}`,
   )
   if (error) return <p className="text-sm text-destructive">{error}</p>
   if (!data) return <Skeleton className="h-48 w-full" />
@@ -67,6 +72,11 @@ export function DraftsPage({
                 >
                   {c?.goal || d.change}
                 </a>
+                {(d.unread ?? 0) > 0 && (
+                  <Badge variant="secondary" className="ml-2">
+                    new changes
+                  </Badge>
+                )}
               </TableCell>
               <TableCell>
                 {STAGE_LABEL[d.stage]}

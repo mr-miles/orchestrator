@@ -55,8 +55,8 @@ These were checked against `mr-miles/orchestrator` at `842e559`. The results are
 
 ## Built (Dec 2026)
 
-M1–M5 are built on local branches of the orchestrator clone (`feat/drafting-m1-schema` …
-`feat/drafting-m5-ui`), each part committed with the whole suite passing (unit,
+M1–M6 are built on local branches of the orchestrator clone (`feat/drafting-m1-schema` …
+`feat/drafting-m6-history`), each part committed with the whole suite passing (unit,
 scenario, e2e and acceptance). Where the build had to differ from this spec, it says why:
 
 | # | Where | What the build does | Why |
@@ -81,8 +81,15 @@ scenario, e2e and acceptance). Where the build had to differ from this spec, it 
 | B-17 | 11 | Leaving the page posts `/interview/leave` with `fetch(…, {keepalive})`, not `navigator.sendBeacon` | a beacon can't carry the operator token header |
 | B-18 | 09 | Panels have fixed widths (not resizable or remembered); links are entered through a prompt; "Used by" backlinks and word-level change highlights wait for M6 (a section the agent just changed is tinted) | scope: M5's acceptance is about entering and navigating, M6 owns highlights |
 | B-19 | 13 M5 | The UI is checked with component tests (happy-dom, Testing Library) and TipTap paste tests, not in a browser | no browser could be installed in the build environment; the non-technical tester run is still to do |
+| B-20 | 10 § Undo | **Undo turn** keeps what the agent *said* (activity lines, comment replies, feedback it raised) and the interview document its first question created; feedback points the turn marked dealt with open again | messages aren't content; reopening the points keeps Finalise honest |
+| B-21 | 10 | New record kinds: `block_restored` (a removed block back, by undo), `question_reopened`, `question_restored`, `comment_reopened`, `feedback_reopened`; undo records carry `undo_of`; `block_retired` also records the block's author | undo needs a record for each reversal, and a restored block keeps who wrote it |
+| B-22 | 10 § Undo | Undoing a list edit brings its removed item ids back (taking them off the retired list) and retires the ids it takes away; a restored item counts as written by the person who undid | the ids stay unique; undo is the only way a retired id returns, as for blocks |
+| B-23 | 11 | Extra routes: `GET …/history/groups` (grouped, with summaries, word diffs and whether each undo applies now), `GET …/turns/{turn}/summary`, `GET …/docs/{doc}/highlights`, `GET …/seen` (bookmarks and unread), `GET …/docs/{doc}/backlinks`; `/api/drafts?viewer=` adds `unread`; a finished `turn_state` carries its `summary` | the server already holds what the UI needs; the browser computes no diffs or summaries |
+| B-24 | 10 § Highlights | Word diffs are of the display text (ids, emphasis, links and table rulers without their markdown), computed by the controller; a document's first look starts the bookmark with nothing highlighted | the person never sees markdown (09); highlighting a whole first draft helps nobody |
+| B-25 | 10 § Published activity | In `activity.md` an agent turn is one line of phrases, the person's changes one line each; of the stage's own events only Finalise is listed; the "sent back" reason comes from the stage record's `reason` | close to the example; per-section collapsing is for turns |
+| B-26 | 09 | "Used by" backlinks (deferred by B-18) are built: an intent item lists the requirements citing it, a requirement links its delta spec; acceptance criteria appear wherever a schema field references scenarios with `item_ref` | computed from `item_ref` fields, so every schema gets them |
 
-Not built yet: M6 (history and undo), M7 (scripted agent sessions). The interview harness has
+Not built yet: M7 (scripted agent sessions). The interview harness has
 not been re-run against the round-2 skill or this review's additions.
 
 ## Confirm while building

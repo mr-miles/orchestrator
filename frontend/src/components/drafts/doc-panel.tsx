@@ -6,6 +6,7 @@ import {
   CircleDashedIcon,
   CircleDotIcon,
   CircleIcon,
+  HistoryIcon,
   MessageSquarePlusIcon,
   PencilIcon,
   PlusIcon,
@@ -21,12 +22,17 @@ import {
   CLIENT_ID,
   lockKey,
   withDoc,
+  type Backlink,
   type DocView,
+  type Highlights,
+  type SectionChange,
   type SectionStatus,
   type SectionView,
   type StageName,
 } from '@/lib/drafts'
 import {
+  ago,
+  byWords,
   focusLive,
   linkedQuestions,
   READ_ONLY_DOCS,
@@ -36,8 +42,11 @@ import {
   type Rules,
 } from '@/lib/drafts-view'
 import { useDrafts, type Place } from './context'
+import { ChangesBar, RemovedStubs } from './highlights'
+import { DiffText, HistoryButton, HistorySheet } from './history-panel'
+import { useHighlights } from './use-highlights'
 import { Progress } from './progress'
-import { RefList, Rendered } from './rendered'
+import { RefList, Rendered, UsedBy } from './rendered'
 import { SectionEditor } from './section-editor'
 
 const STATUS_ICON: Record<SectionStatus, { icon: typeof CircleIcon; label: string }> = {
@@ -73,7 +82,10 @@ export function DocPanel({
   const [rules, setRules] = useState<Rules | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
+  const [historyOf, setHistoryOf] = useState<{ section?: string } | null>(null)
   const panel = useRef<HTMLDivElement>(null)
+  const { hl, done } = useHighlights(place.doc, view?.rev)
+  const backlinks = useBacklinks(place.doc, drafts.overview?.rev)
 
   // the document over REST once; the stream keeps it current from then on
   useEffect(() => {
@@ -160,9 +172,22 @@ export function DocPanel({
             </Badge>
           )}
         </p>
-        <h2 className="text-xl font-semibold">{view.title}</h2>
+        <div className="flex items-start gap-2">
+          <h2 className="text-xl font-semibold">{view.title}</h2>
+          <span className="ml-auto">
+            <HistoryButton onClick={() => setHistoryOf({})} />
+          </span>
+        </div>
         <Progress value={view.progress} label={summary} missing={missingOf(view)} />
       </header>
+      {hl && <ChangesBar hl={hl} onDone={done} root={panel} />}
+      {hl && <RemovedStubs hl={hl} />}
+      <HistorySheet
+        doc={place.doc}
+        section={historyOf?.section}
+        open={historyOf !== null}
+        onOpenChange={(v) => !v && setHistoryOf(null)}
+      />
       {READ_ONLY_DOCS.has(place.doc) ? (
         <ReadableJson content={view.sections[0]?.content ?? ''} />
       ) : (
@@ -174,11 +199,38 @@ export function DocPanel({
           editing={editing}
           setEditing={setEditing}
           highlight={place.target}
+          changes={hl}
+          onHistory={(section) => setHistoryOf({ section })}
+          backlinks={backlinks}
         />
       )}
     </div>
   )
 }
+
+/** What cites the document's items, fresh as the workspace moves on (other documents cite). */
+function useBacklinks(doc: string, rev: number | undefined): Record<string, Backlink[]> {
+  const { api } = useDrafts()
+  const [links, setLinks] = useState<{ doc: string; links: Record<string, Backlink[]> } | null>(
+    null,
+  )
+  useEffect(() => {
+    if (READ_ONLY_DOCS.has(doc) || doc === 'notes') return
+    let live = true
+    const t = setTimeout(() => {
+      api.backlinks(doc).then(
+        (r) => live && setLinks({ doc, links: r.backlinks }),
+        () => undefined,
+      )
+    }, 300)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [api, doc, rev])
+  return links?.doc === doc ? links.links : NO_LINKS
+}
+const NO_LINKS: Record<string, Backlink[]> = {}
 
 const schemaCache = new Map<string, Promise<Rules>>()
 function getSchema(api: ReturnType<typeof useDrafts>['api'], doc: string): Promise<Rules> {
@@ -223,6 +275,9 @@ function Sections({
   editing,
   setEditing,
   highlight,
+  changes,
+  onHistory,
+  backlinks,
 }: {
   view: DocView
   rules: Rules | null
@@ -231,6 +286,9 @@ function Sections({
   editing: string | null
   setEditing: (k: string | null) => void
   highlight?: string
+  changes: Highlights | null
+  onHistory: (section: string) => void
+  backlinks: Record<string, Backlink[]>
 }) {
   const { api } = useDrafts()
   const fixedBefore = view.sections.filter((s) => !s.key.includes('.'))
@@ -248,6 +306,9 @@ function Sections({
       onClose={() => setEditing(null)}
       highlight={highlight}
       stage={stage}
+      change={changes?.sections.find((c) => c.key === s.key)}
+      onHistory={() => onHistory(s.key)}
+      backlinks={backlinks}
     />
   )
   const addBlock = async () => {
@@ -289,6 +350,7 @@ function Sections({
                 <h3 className={`text-lg font-semibold ${highlight === b.id ? 'text-primary' : ''}`}>
                   <span className="font-mono">{b.id}</span> — {b.title}
                 </h3>
+                <UsedBy links={backlinks[b.id]} title="See" />
                 {!readOnly && (
                   <Button
                     variant="ghost"
@@ -327,6 +389,9 @@ function SectionBlock({
   onEdit,
   onClose,
   highlight,
+  change,
+  onHistory,
+  backlinks,
 }: {
   doc: string
   section: SectionView
@@ -337,8 +402,13 @@ function SectionBlock({
   onClose: () => void
   highlight?: string
   stage: StageName
+  change?: SectionChange
+  onHistory: () => void
+  backlinks: Record<string, Backlink[]>
 }) {
-  const { api, drafts, showQuestion } = useDrafts()
+  const { api, drafts, showQuestion, me } = useDrafts()
+  const [diffOn, setDiffOn] = useState<boolean | null>(null)
+  const showDiff = !!change && !editing && (diffOn ?? !change.rewritten)
   const [quote, setQuote] = useState<{ quote: string; prefix: string; suffix: string } | null>(null)
   const [commenting, setCommenting] = useState(false)
   const [text, setText] = useState('')
@@ -352,7 +422,11 @@ function SectionBlock({
   const canEdit = !readOnly && !agentOnly && doc !== 'interview'
   const recent = drafts.changed[doc]
   const justChanged =
-    recent && recent.sections.includes(section.key) && recent.by.kind === 'agent' && !editing
+    recent &&
+    recent.sections.includes(section.key) &&
+    recent.by.kind === 'agent' &&
+    !editing &&
+    !change
   const linked = useMemo(
     () => linkedQuestions(drafts.questions, doc, section.key),
     [drafts.questions, doc, section.key],
@@ -403,7 +477,8 @@ function SectionBlock({
     <section
       data-section={section.key}
       aria-labelledby={`h-${section.key}`}
-      className={`group space-y-2 ${highlight === section.key ? 'rounded-md ring-2 ring-primary/40' : ''}`}
+      tabIndex={-1}
+      className={`group space-y-2 outline-none ${highlight === section.key ? 'rounded-md ring-2 ring-primary/40' : ''} ${change ? markerOf(change) : ''}`}
     >
       <div className="flex items-center gap-2">
         <st.icon className="size-4 shrink-0 text-muted-foreground" aria-label={st.label} />
@@ -438,6 +513,22 @@ function SectionBlock({
               : 'Being edited'}
         </p>
       )}
+      {change && !editing && (
+        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>
+            {change.rewritten ? 'Rewritten' : 'Changed'} by {byWords(change.by, me)} ·{' '}
+            {ago(change.at)}
+          </span>
+          <button
+            type="button"
+            className="text-primary hover:underline"
+            aria-pressed={showDiff}
+            onClick={() => setDiffOn(!showDiff)}
+          >
+            {showDiff ? 'Hide changes' : 'Show what changed'}
+          </button>
+        </p>
+      )}
       {agentHere && !editing && (
         <p className="flex items-center gap-2 text-xs text-primary" role="status">
           <span className="size-2 animate-pulse rounded-full bg-primary" aria-hidden /> Agent is
@@ -446,6 +537,8 @@ function SectionBlock({
       )}
       {editing ? (
         <SectionEditor doc={doc} section={section} onClose={onClose} />
+      ) : showDiff && change ? (
+        <DiffText diff={change.diff} />
       ) : section.content.trim() ? (
         <div
           onMouseUp={pickQuote}
@@ -455,7 +548,7 @@ function SectionBlock({
           {rule?.item_ref ? (
             <RefList content={section.content} options={refs} />
           ) : (
-            <Rendered content={section.content} highlight={highlight} />
+            <Rendered content={section.content} highlight={highlight} backlinks={backlinks} />
           )}
           {justChanged && <span className="sr-only">Changed by the agent</span>}
         </div>
@@ -523,18 +616,34 @@ function SectionBlock({
           </div>
         </div>
       )}
-      {!quote && !commenting && !editing && section.content.trim() && (
-        <Button
-          variant="ghost"
-          size="xs"
-          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-          onClick={() => setCommenting(true)}
-        >
-          <MessageSquarePlusIcon /> Comment
-        </Button>
+      {!quote && !commenting && !editing && (
+        <div className="flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+          {section.content.trim() && (
+            <Button variant="ghost" size="xs" onClick={() => setCommenting(true)}>
+              <MessageSquarePlusIcon /> Comment
+            </Button>
+          )}
+          {section.rev > 0 && (
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-label={`History of ${section.heading}`}
+              onClick={onHistory}
+            >
+              <HistoryIcon /> History
+            </Button>
+          )}
+        </div>
       )}
     </section>
   )
+}
+
+/** The margin marker of a section someone else changed: dashed for the agent, solid for a
+ * person (patterned, not only coloured). */
+function markerOf(c: SectionChange): string {
+  const agent = c.by.some((a) => a.kind === 'agent')
+  return `border-l-4 pl-3 ${agent ? 'border-dashed border-primary/70' : 'border-solid border-amber-500/80'}`
 }
 
 /** A JSON document (risk, checks, environment, plan) as plain sentences: never JSON. */

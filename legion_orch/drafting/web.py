@@ -7,7 +7,7 @@ approver name is a record of who acted, not access control (spec 03 § 8).
 
 Editors exchange structured values, never markdown: ``GET …/sections/{section}/editor`` gives the
 section's value and rule, and a save may send ``editor`` instead of ``content`` (editor.py). Events
-go on the change stream (events.py); undo comes with M6.
+go on the change stream (events.py). History, undo, restore and bookmarks: history.py (10).
 """
 from __future__ import annotations
 
@@ -30,7 +30,8 @@ STATUS = {"conflict": 409, "section_locked": 409, "find_none": 409, "find_ambigu
           "unknown_question": 404, "question_settled": 409, "question_open": 409,
           "no_recommendation": 409, "not_agreeable": 409, "linked": 409,
           "stage_incomplete": 409, "delivery_started": 409, "unknown_feedback": 404,
-          "not_editable": 403}
+          "not_editable": 403, "undo_stale": 409, "undo_incorporated": 409, "not_undoable": 409,
+          "unknown_turn": 404, "unknown_change_record": 404}
 
 BASE = "/api/changes/{cid}/drafts"
 
@@ -43,7 +44,7 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
                     on_wake: Callable[[str, str, str, str | None], None] | None = None,
                     finalise: Callable[[str, str], Awaitable[Any]] | None = None,
                     reopen: Callable[[str, str, str], Awaitable[Any]] | None = None,
-                    feedback: Any = None) -> list[Route]:
+                    feedback: Any = None, history: Any = None) -> list[Route]:
     """``on_wake(change, stage, trigger, detail)`` feeds the wake scheduler (08);
     ``finalise(change, stage)`` freezes a complete stage and starts its publish run (06)."""
     wake = on_wake or (lambda *a: None)
@@ -105,15 +106,73 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
         return {"options": store.ref_options(cid(request), p(request, "doc"), p(request, "section"))}
 
     @api()
+    async def backlinks(request: Request):
+        return {"backlinks": store.backlinks(cid(request), p(request, "doc"))}
+
+    @api()
     async def comments(request: Request):
         q = request.query_params
         return {"threads": store.comments_list(cid(request), q.get("status", "open"), q.get("doc"))}
 
     @api()
-    async def history(request: Request):
+    async def history_records(request: Request):
         q = request.query_params
         return {"changes": store.history(cid(request), q.get("doc"), q.get("section"), q.get("turn"),
                                          int_q(request, "before_rev"))}
+
+    # ------------------------------------------------------------- history and undo (10)
+    def viewer(request: Request) -> str:
+        return request.query_params.get("viewer") or "operator"
+
+    def hist():
+        if history is None:
+            raise DraftError("unavailable", "History isn't available here.")
+        return history
+
+    @api()
+    async def history_groups(request: Request):
+        q = request.query_params
+        return hist().history(cid(request), q.get("doc"), q.get("section"),
+                              int_q(request, "before_rev"))
+
+    @api()
+    async def turn_summary(request: Request):
+        out = hist().turn_summary(cid(request), p(request, "turn"))
+        if out is None:
+            raise DraftError("unknown_turn", "There is no such agent turn.")
+        return out
+
+    @api()
+    async def highlights(request: Request):
+        return hist().changes_since(viewer(request), cid(request), p(request, "doc"),
+                                    int_q(request, "rev"))
+
+    @api()
+    async def bookmarks(request: Request):
+        h, c, v = hist(), cid(request), viewer(request)
+        return {"bookmarks": h.bookmarks(v, c), "unread": h.unread(v, c)}
+
+    @api(write=True)
+    async def seen(request: Request, body: dict):
+        rev = body.get("rev")
+        if not isinstance(rev, int) or rev < 0:
+            raise DraftError("invalid", "rev is the workspace revision you saw.")
+        return hist().seen(user(body).id, cid(request), str(body.get("doc") or ""), rev)
+
+    @api(write=True)
+    async def undo_change(request: Request, body: dict):
+        return hist().undo_change(user(body), cid(request), p(request, "id"))
+
+    @api(write=True)
+    async def undo_turn(request: Request, body: dict):
+        return hist().undo_turn(user(body), cid(request), p(request, "turn"))
+
+    @api(write=True)
+    async def restore(request: Request, body: dict):
+        rev = body.get("rev")
+        if not isinstance(rev, int) or rev < 0:
+            raise DraftError("invalid", "rev is the version to restore.")
+        return hist().restore(user(body), cid(request), p(request, "doc"), p(request, "section"), rev)
 
     # ---------------------------------------------------------------------------- edit
     @api(write=True)
@@ -291,7 +350,9 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
                 waiting = ("questions" if open_q else "finalise" if ready else "agent")
             else:
                 waiting = cur["state"]
-            out.append({"change": change, "stage": cur["stage"], "state": cur["state"],
+            unread = (len(history.unread(viewer(request), change))
+                      if history is not None and "viewer" in request.query_params else 0)
+            out.append({"change": change, "stage": cur["stage"], "state": cur["state"], "unread": unread,
                         "progress": cur["progress"], "open_questions": open_q,
                         "open_feedback": fb, "needs_review": cur["needs_review"],
                         "waiting": waiting, "rev": ov["rev"]})
@@ -323,6 +384,9 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
         Route(d + "/sections/{section}/lock", unlock, methods=["DELETE"]),
         Route(d + "/sections/{section}", save, methods=["PUT"]),
         Route(d + "/sections/{section}/editor", editor),
+        Route(d + "/sections/{section}/restore", restore, methods=["POST"]),
+        Route(d + "/highlights", highlights),
+        Route(d + "/backlinks", backlinks),
         Route(d + "/blocks", add_block, methods=["POST"]),
         Route(d + "/blocks/{block}", retire_block, methods=["DELETE"]),
         Route(d + "/blocks/{block}", retitle_block, methods=["PATCH"]),
@@ -331,7 +395,13 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
         Route(BASE + "/comments", comment, methods=["POST"]),
         Route(BASE + "/comments/{thread}/reply", reply, methods=["POST"]),
         Route(BASE + "/comments/{thread}/resolve", resolve, methods=["POST"]),
-        Route(BASE + "/history", history),
+        Route(BASE + "/history", history_records),
+        Route(BASE + "/history/groups", history_groups),
+        Route(BASE + "/turns/{turn}/summary", turn_summary),
+        Route(BASE + "/undo/change/{id}", undo_change, methods=["POST"]),
+        Route(BASE + "/undo/turn/{turn}", undo_turn, methods=["POST"]),
+        Route(BASE + "/seen", bookmarks, methods=["GET"]),
+        Route(BASE + "/seen", seen, methods=["POST"]),
         Route(BASE + "/stages/{stage}/mode", mode, methods=["POST"]),
         Route(BASE + "/stages/{stage}/finalise", finalise_stage, methods=["POST"]),
         Route(BASE + "/stages/{stage}/reopen", reopen_stage, methods=["POST"]),

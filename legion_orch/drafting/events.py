@@ -22,9 +22,10 @@ from .store import DraftStore, Lock, _now_iso
 RING = 1000
 # record kinds that change a document's sections (doc_changed)
 DOC_KINDS = {"section_set", "section_edited", "section_cleared", "block_added", "block_retired",
-             "block_retitled", "doc_retitled", "schema_migrated", "doc_restored", "doc_created"}
-WHOLE_DOC = {"block_added", "block_retired", "block_retitled", "doc_retitled", "schema_migrated",
-             "doc_restored", "doc_created"}
+             "block_retitled", "doc_retitled", "schema_migrated", "doc_restored", "doc_created",
+             "block_restored"}
+WHOLE_DOC = {"block_added", "block_retired", "block_retitled", "block_restored", "doc_retitled",
+             "schema_migrated", "doc_restored", "doc_created"}
 COMMENT_KINDS = {"comment_added", "comment_replied", "comment_resolved", "comment_reopened"}
 TURN_STATES = ("waking", "started", "progress", "finished", "failed")
 
@@ -36,9 +37,10 @@ class DraftEvents:
     controller wakes the SSE streams through ``notify``."""
 
     def __init__(self, store: DraftStore, *, interview: Any = None, feedback: Any = None,
-                 notify: Callable[[], None] = lambda: None, ring: int = RING,
+                 history: Any = None, notify: Callable[[], None] = lambda: None, ring: int = RING,
                  epoch: str | None = None):
         self.store, self.interview, self.feedback = store, interview, feedback
+        self.history = history
         self.notify, self.ring = notify, ring
         self.epoch = epoch or ulid("")[:10].lower()
         self._log: dict[str, deque[Event]] = {}
@@ -211,7 +213,8 @@ class DraftEvents:
     def turn_state(self, change: str, stage: str | None, ticket: str | None,
                    turn_id: str | None, state: str, message: str | None = None) -> None:
         """Legion's turn states for the drafts view (Q49): waking, started, progress, finished,
-        failed. The stage or its ticket identifies whose turn it is."""
+        failed. The stage or its ticket identifies whose turn it is. A finished turn carries
+        its summary (10 § Turn summaries)."""
         assert state in TURN_STATES
         try:
             stages = self.store._stages(change)
@@ -223,9 +226,11 @@ class DraftEvents:
                 return
         elif ticket is None and stage in stages:
             ticket = stages[stage]["ticket_id"]
-        self.emit(change, "turn_state", {"stage": stage, "ticket": ticket, "turn_id": turn_id,
-                                         "state": state, "message": message,
-                                         "at": _now_iso(time.time())})
+        data = {"stage": stage, "ticket": ticket, "turn_id": turn_id, "state": state,
+                "message": message, "at": _now_iso(time.time())}
+        if state == "finished" and turn_id and self.history is not None:
+            data["summary"] = self.history.turn_summary(change, turn_id)
+        self.emit(change, "turn_state", data)
 
 
 def sse_lines(events: Iterable[Event]) -> str:

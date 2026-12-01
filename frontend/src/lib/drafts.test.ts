@@ -9,7 +9,15 @@ import {
   type DraftEvent,
   type DraftsState,
 } from './drafts'
-import { answerText, focusLive, linkedQuestions, refItems, waitingText } from './drafts-view'
+import {
+  ago,
+  answerText,
+  byWords,
+  focusLive,
+  linkedQuestions,
+  refItems,
+  waitingText,
+} from './drafts-view'
 import { intentDoc, overview, question, sec } from '@/test/drafts-fixtures'
 
 const run = (s: DraftsState, ...evs: DraftEvent[]) => evs.reduce(draftsReducer, s)
@@ -182,5 +190,39 @@ describe('the drafts helpers', () => {
     expect(
       focusLive({ doc: 'intent', section: 'why', until: '2020-01-01T00:00:00Z' }, 'intent', 'why'),
     ).toBe(false)
+  })
+})
+
+describe('history in the drafts state', () => {
+  test("a finished turn's summary is kept, once per turn, across a reconnect", () => {
+    const summary = { headline: 'Agent changed 1 document', docs: [] }
+    const turn = (state: 'finished' | 'started', at: string) => ({
+      name: 'turn_state' as const,
+      data: { stage: 'intent' as const, ticket: 'explore', turn_id: 't1', state, at, summary },
+    })
+    let s = run(EMPTY_DRAFTS, turn('started', 'a'), turn('finished', 'b'), turn('finished', 'c'))
+    expect(s.summaries.map((t) => t.at)).toEqual(['c'])
+    s = draftsReducer(s, {
+      name: 'drafts_snapshot',
+      data: { overview: overview(), locks: [], comments: [] },
+    })
+    expect(s.summaries.length).toBe(1)
+  })
+
+  test('when and by whom, in words', () => {
+    const now = Date.parse('2026-12-01T12:00:00Z')
+    expect(ago('2026-12-01T11:59:50Z', now)).toBe('just now')
+    expect(ago('2026-12-01T11:58:00Z', now)).toBe('2 min ago')
+    expect(ago('2026-12-01T09:00:00Z', now)).toBe('3 h ago')
+    expect(
+      byWords(
+        [
+          { kind: 'agent', id: 'explorer' },
+          { kind: 'user', id: 'sam' },
+          { kind: 'agent', id: 'explorer' },
+        ],
+        'sam',
+      ),
+    ).toBe('the agent and you')
   })
 })
