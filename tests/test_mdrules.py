@@ -3,11 +3,10 @@ repeats, valid vs complete, coverage, and the signed-pointer resolver."""
 from __future__ import annotations
 
 import json
-import shutil
-import tempfile
 from pathlib import Path
 
 import pytest
+from drafting_fixtures import ASSETS, INTENT, REG, REQ1, REQS  # noqa: E402
 
 from legion_orch.store import DocStore, MapResolver, Resolved, SchemaError, SchemaRegistry, SignedResolver
 from legion_orch.store.mdrules import (
@@ -19,28 +18,6 @@ from legion_orch.store.mdrules import (
     json_ids,
     resolved_from,
 )
-
-ROOT = Path(__file__).resolve().parent.parent
-EX = ROOT / "docs" / "drafting-workspace" / "examples"
-ASSETS = SchemaRegistry(ROOT / "assets" / "schemas")
-
-
-def _registry() -> SchemaRegistry:
-    """Legion's schemas with the drafting ones from the spec's examples on top: the stricter
-    ``requirements`` and ``delta-spec`` replace the loose ones, as M4 will ship them. (Legion's
-    asset check refuses schema files nothing references, so they stay out of ``assets/`` until
-    M4 binds them.)"""
-    with tempfile.TemporaryDirectory() as d:
-        shutil.copytree(ROOT / "assets" / "schemas", d, dirs_exist_ok=True)
-        for f in (EX / "schemas").glob("*.json"):
-            shutil.copy(f, d)
-        return SchemaRegistry(Path(d))
-
-
-REG = _registry()
-INTENT = (EX / "intent.example.md").read_text()
-REQS = (EX / "requirements.example.md").read_text()
-REQ1 = (EX / "specs" / "REQ-1.example.md").read_text()
 
 
 def rules(name: str) -> MarkdownRules:
