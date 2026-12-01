@@ -1,4 +1,11 @@
 import { useEffect, useState } from 'react'
+import {
+  DRAFT_EVENTS,
+  EMPTY_DRAFTS,
+  draftsReducer,
+  type DraftEvent,
+  type DraftsState,
+} from './drafts'
 import type { Attention, ChangeState, ChangeSummary, LogEntry, LogUpdate } from './types'
 
 export type Connection = 'connecting' | 'open' | 'closed'
@@ -16,6 +23,8 @@ interface Streamed {
   cid: string
   state: ChangeState | null
   connection: Connection
+  /** the drafting workspace (11): from ``drafts_snapshot``, patched by the drafting events */
+  drafts: DraftsState
 }
 
 /** A change's live state, the change list and every change's attention items, pushed by
@@ -29,11 +38,23 @@ export function useChangeStream(cid: string | null) {
   useEffect(() => {
     if (!cid) return
     const es = new EventSource(`/api/changes/${encodeURIComponent(cid)}/events`)
+    const fresh = (): Streamed => ({
+      cid,
+      state: null,
+      connection: 'connecting',
+      drafts: EMPTY_DRAFTS,
+    })
     const update = (patch: Partial<Streamed>) =>
-      setGot((g) => ({
-        ...(g?.cid === cid ? g : { cid, state: null, connection: 'connecting' as const }),
-        ...patch,
-      }))
+      setGot((g) => ({ ...(g?.cid === cid ? g : fresh()), ...patch }))
+    // drafting events carry ids: the browser resends the last one on reconnect (Last-Event-ID)
+    for (const name of DRAFT_EVENTS)
+      es.addEventListener(name, (e) => {
+        const ev = { name, data: JSON.parse((e as MessageEvent<string>).data) } as DraftEvent
+        setGot((g) => {
+          const cur = g?.cid === cid ? g : fresh()
+          return { ...cur, drafts: draftsReducer(cur.drafts, ev) }
+        })
+      })
     es.addEventListener('state', (e) =>
       update({ state: JSON.parse((e as MessageEvent<string>).data) }),
     )
@@ -51,6 +72,10 @@ export function useChangeStream(cid: string | null) {
     changes,
     attention,
     connection: mine?.connection ?? 'connecting',
+    drafts: mine?.drafts ?? EMPTY_DRAFTS,
+    /** join a document fetched over REST (or any local patch) to the streamed state */
+    patchDrafts: (f: (d: DraftsState) => DraftsState) =>
+      setGot((g) => (g && g.cid === cid ? { ...g, drafts: f(g.drafts) } : g)),
   }
 }
 

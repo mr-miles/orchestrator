@@ -37,6 +37,8 @@ class DraftingLink:
         self.store, self.interview, self.feedback, self.write = store, interview, feedback, write
         # (change, stage, trigger, detail): wakes the stage's agent (turns.py)
         self.on_event: Callable[[str, str, str, str | None], None] = lambda *a: None
+        # (change, stage, ticket, turn_id, state, message): a drafting run's progress (11)
+        self.on_turn: Callable[..., None] = lambda *a, **k: None
 
     @staticmethod
     def stage_of(ticket: Any) -> str | None:

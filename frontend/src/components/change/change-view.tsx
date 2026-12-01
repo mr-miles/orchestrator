@@ -1,8 +1,11 @@
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { isLive } from '@/lib/status'
 import { docsVersion, needsDecision } from '@/lib/tickets'
+import type { DraftsState } from '@/lib/drafts'
+import { openQuestions } from '@/lib/drafts'
 import type { ChangeState } from '@/lib/types'
 import { AgentsTab } from './agents-tab'
 import { DocSheet, type DocRef } from './doc-sheet'
@@ -13,6 +16,11 @@ import { OverviewTab } from './overview-tab'
 import { TicketSheet } from './ticket-sheet'
 import { WorkflowTab } from './workflow-tab'
 
+// the drafting workspace (its editors and markdown renderer) loads when the tab opens
+const DraftsTab = lazy(() =>
+  import('@/components/drafts/drafts-tab').then((m) => ({ default: m.DraftsTab })),
+)
+
 /** One change: its tabs, and sheets for a ticket, an agent log or a document over them. */
 export function ChangeView({
   cid,
@@ -20,9 +28,14 @@ export function ChangeView({
   tab,
   setTab,
   focus,
+  drafts,
+  patchDrafts,
 }: {
   cid: string
   state: ChangeState
+  /** the drafting workspace, from the change stream */
+  drafts?: DraftsState
+  patchDrafts?: (f: (d: DraftsState) => DraftsState) => void
   tab: TabId
   setTab: (t: TabId) => void
   /** A ticket to open (from a link or an attention item); ``n`` changes on every request. */
@@ -51,6 +64,7 @@ export function ChangeView({
   )
   const live = state.runs.filter(isLive).length
   const awaiting = needsDecision(state)
+  const waiting = drafts ? openQuestions(drafts).length : 0
   return (
     <NavContext value={nav}>
       <Tabs value={tab} onValueChange={(v) => setTab(v as TabId)}>
@@ -59,6 +73,11 @@ export function ChangeView({
             <TabsTrigger key={t.id} value={t.id}>
               {t.label}
               {t.id === 'agents' && live > 0 && <Badge variant="secondary">{live}</Badge>}
+              {t.id === 'drafts' && waiting > 0 && (
+                <Badge variant="destructive" title="questions waiting for you">
+                  {waiting}
+                </Badge>
+              )}
               {t.id === 'overview' && awaiting.length > 0 && (
                 <Badge variant="destructive" title="waiting for a decision">
                   {awaiting.length}
@@ -69,6 +88,13 @@ export function ChangeView({
         </TabsList>
         <TabsContent value="overview">
           <OverviewTab state={state} selected={ticket} />
+        </TabsContent>
+        <TabsContent value="drafts">
+          {drafts && patchDrafts && tab === 'drafts' ? (
+            <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+              <DraftsTab cid={cid} state={state} drafts={drafts} patch={patchDrafts} />
+            </Suspense>
+          ) : null}
         </TabsContent>
         <TabsContent value="agents">
           <AgentsTab runs={state.runs} cards={state.a2a?.cards} />

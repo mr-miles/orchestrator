@@ -150,13 +150,20 @@ class Reports:
             if run.status == R_STARTING:
                 run.status = R_ACTIVE
             self.c.event("sandbox", f"agent connected from sandbox {run.sandbox}", run.ticket, run.id)
+            self._turn_state(run, "started", None)
 
     def progress(self, run: Run, message: str, percent: float | None) -> None:
         run.progress.append(Progress(message=message[:500], percent=percent))
         run.progress = run.progress[-50:]
         if run.status == R_STARTING:
             run.status = R_ACTIVE
+        self._turn_state(run, "progress", message[:500])
         self.c.host.touch()
+
+    def _turn_state(self, run: Run, state: str, message: str | None) -> None:
+        """A drafting turn's progress, for the drafts view (docs/drafting-workspace 11)."""
+        if getattr(run, "drafting", False) and self.c.svc.drafting is not None:
+            self.c.svc.drafting.on_turn(self.c.cid, None, run.ticket, run.id, state, message)
 
     def _run_lock(self, run_id: str) -> asyncio.Lock:
         return self._report_locks.setdefault(run_id, asyncio.Lock())
