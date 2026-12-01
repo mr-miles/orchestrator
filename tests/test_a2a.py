@@ -117,8 +117,7 @@ async def test_cards_follow_the_sandboxes_and_are_scoped_to_the_callers_change(f
         assert (await c.get("/a2a/intake@intake", headers=token(f, critic))).status_code == 404
 
         # the same URLs for every change: a second change's agent sees only its own cards
-        other = await f.ctl.start_change("Say goodbye", "app")
-        await f.settle()
+        other = await f.start_change("Say goodbye", "app")
         theirs = next(r for r in other.runs.values() if r.role == "intake")
         mine = (await c.get(cat, headers=token(f, theirs, change=other.cid))).json()
         assert other.cid in mine["host"]["displayName"]

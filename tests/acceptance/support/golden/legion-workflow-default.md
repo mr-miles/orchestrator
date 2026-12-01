@@ -8,6 +8,9 @@ Tickets are added only after a ticket's completed groups, never under a passed t
 
 - `change` (grouping)
   - `workspace` (controller:sync): the change's base: the workspace synced with its source
+  - `intent` (grouping)
+    - `explore` (agent:explorer): the intent: a structured version of the change description
+      - criterion `H-0` (human:signoff, signs intent)
   - `requirements` (grouping)
     - `intake` (agent:intake): the requirements and the risk assessment
       - criterion `H-1` (human:signoff, signs requirements, risk)

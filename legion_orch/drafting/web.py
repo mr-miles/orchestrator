@@ -9,7 +9,8 @@ Events (SSE) come in M5; interview, Finalise, Reopen and undo with their milesto
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from starlette.requests import Request
 from starlette.routing import Route
@@ -24,7 +25,8 @@ STATUS = {"conflict": 409, "section_locked": 409, "find_none": 409, "find_ambigu
           "agent_only": 403, "user_only": 403, "use_question_tools": 403, "stale_ticket": 403,
           "stage_readonly": 409, "stage_publishing": 409, "stage_frozen": 409,
           "unknown_question": 404, "question_settled": 409, "question_open": 409,
-          "no_recommendation": 409, "not_agreeable": 409, "linked": 409}
+          "no_recommendation": 409, "not_agreeable": 409, "linked": 409,
+          "stage_incomplete": 409}
 
 BASE = "/api/changes/{cid}/drafts"
 
@@ -34,8 +36,10 @@ def user(body: dict) -> Actor:
 
 
 def drafting_routes(store: DraftStore, api: Callable, interview: Interview | None = None,
-                    on_wake: Callable[[str, str, str, str | None], None] | None = None) -> list[Route]:
-    """``on_wake(change, stage, trigger, detail)`` feeds the wake scheduler (08; wired in M4)."""
+                    on_wake: Callable[[str, str, str, str | None], None] | None = None,
+                    finalise: Callable[[str, str], Awaitable[Any]] | None = None) -> list[Route]:
+    """``on_wake(change, stage, trigger, detail)`` feeds the wake scheduler (08);
+    ``finalise(change, stage)`` freezes a complete stage and starts its publish run (06)."""
     wake = on_wake or (lambda *a: None)
     def cid(request: Request) -> str:
         return request.path_params["cid"]
@@ -194,6 +198,13 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
         wake(cid(request), drafting_stage(request), "leave", None)
         return {"ok": True}
 
+    @api(write=True)
+    async def finalise_stage(request: Request, body: dict):
+        if finalise is None:
+            raise DraftError("unavailable", "Finalise isn't available here.")
+        out = await finalise(cid(request), p(request, "stage"))
+        return out.model_dump(mode="json", exclude_none=True) if hasattr(out, "model_dump") else out
+
     d = BASE + "/docs/{doc:path}"
     interview_routes = [] if interview is None else [
         Route(BASE + "/interview", interview_read),
@@ -222,4 +233,5 @@ def drafting_routes(store: DraftStore, api: Callable, interview: Interview | Non
         Route(BASE + "/comments/{thread}/resolve", resolve, methods=["POST"]),
         Route(BASE + "/history", history),
         Route(BASE + "/stages/{stage}/mode", mode, methods=["POST"]),
+        Route(BASE + "/stages/{stage}/finalise", finalise_stage, methods=["POST"]),
     ]

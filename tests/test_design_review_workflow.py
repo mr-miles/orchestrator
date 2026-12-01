@@ -4,6 +4,7 @@ only. Driven in-process by tests/engine_harness.py."""
 from __future__ import annotations
 
 import asyncio
+import json
 import subprocess
 
 import pytest
@@ -13,7 +14,8 @@ from legion_orch.workflow.assets import Assets
 
 GOAL = "Review the design of the app"
 ORDER = ["change", "workspace", "review", "inspect", "findings-review", "select", "H-S",
-         "requirements", "intake", "H-1", "plan", "design", "critique", "H-E1", "provision",
+         "intent", "explore", "H-0", "requirements", "intake", "H-1", "plan", "design",
+         "critique", "H-E1", "provision",
          "scaffold", "verify:scaffold", "review:scaffold", "can-merge:scaffold", "delivery",
          "oracle", "preflight", "H-2", "baseline", "H-2b", "builds", "verify:delivery",
          "integration", "evaluate", "describe", "H-3", "release", "publish"]
@@ -47,7 +49,9 @@ def test_review_group_types_and_signs(specs):
 
 def test_inputs(specs):
     t = _by_id(specs[0])
-    assert t["intake"].inputs == ["selection"]
+    assert t["intake"].inputs == ["selection", "intent"]
+    assert t["H-0"].signs == ["intent"] and t["H-0"].signer == "requester"
+    assert t["explore"].drafting is True
     assert t["design"].inputs == ["requirements", "risk", "selection"]
     assert t["H-1"].signs == ["requirements", "risk"] and t["H-1"].applies == "tier"
 
@@ -83,6 +87,12 @@ async def _start(tmp_path) -> Flow:
     f.ce = await f.ctl.start_change(GOAL, REPO, workflow="design-review")
     await f.settle()
     return f
+
+
+def _ref(ref: str) -> tuple[str, int]:
+    """A ``file:<path>@<version>`` pointer as (path, version)."""
+    path, version = ref.removeprefix("file:").rsplit("@", 1)
+    return path, int(version)
 
 
 def _head(f: Flow) -> str:
@@ -147,7 +157,11 @@ def test_selection_gates_the_plan_and_builds_serve_selected_findings(tmp_path):
             await _selection(f, ev)
             await f.signoff("H-S")
             assert f.ce.tickets.root.pointers["selection"] == f.ticket("select").outputs["selection"]
-            _no_plan_work(f)                              # intake is next, not the plan
+            _no_plan_work(f)                              # the intent is next, not the plan
+            assert f.status("explore") == "drafting" and f.status("intake") == "pending"
+            selected = json.loads(f.ce.docs.read(*_ref(f.ce.tickets.root.pointers["selection"]))
+                                  .content)["selected"]
+            await f.explore(sections={"sources": "\n".join(f"- {s['id']}" for s in selected)})
             assert f.status("intake") == "working"
 
             r = f.run("intake")

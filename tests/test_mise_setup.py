@@ -11,7 +11,7 @@ import shutil
 import subprocess
 
 import pytest
-from engine_harness import ENVIRONMENT, REPO, Flow, make_source_repo
+from engine_harness import ENVIRONMENT, Flow, make_source_repo
 
 from legion_orch.workflow import setup
 from legion_orch.workflow.environment import EnvironmentSpec, Library
@@ -137,8 +137,7 @@ async def _planned_with_mise(tmp_path) -> Flow:
     f = Flow(tmp_path, environment={})
     await f.git.ensure()
     f.ctl.svc.tmp.mkdir(parents=True, exist_ok=True)
-    f.ce = await f.ctl.start_change("Say hello", REPO)
-    await f.settle()
+    await f.start_change("Say hello")
     assert f.ce.change.base_mise is None                   # nothing on the base branch
     await f.intake()
     await f.signoff("H-1")

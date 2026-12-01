@@ -36,6 +36,7 @@ from .model import Remedy, Status, Ticket, Waiting
 from .outputs import TIER, resolve
 from .rules import (
     REPLANNING,
+    Drafting,
     Effect,
     Ended,
     Escalate,
@@ -67,6 +68,9 @@ class Hooks(Protocol):
 
     async def discard(self, ticket: Ticket) -> None: ...        # its branch and sandboxes, removed
 
+    async def drafting(self, ticket: Ticket, findings: tuple[str, ...],
+                       source: str | None) -> None: ...         # with the user (drafting)
+
 
 class Runner:
     def __init__(self, change: str, tickets: Tickets, *, executors: Executors, branches: Branches,
@@ -90,6 +94,11 @@ class Runner:
     async def start(self) -> None:
         async with self.lock:
             await self._carry(self.t.start())
+
+    async def finalise(self, tid: str) -> None:
+        """A drafting ticket's stage was finalised: its publish run starts."""
+        async with self.lock:
+            await self._carry(self.t.finalise(tid))
 
     async def decide(self, tid: str, remedy: Remedy) -> None:
         if remedy == Remedy.RESTART:
@@ -216,6 +225,8 @@ class Runner:
                     self._spawn(self.hooks.escalated(self.t.t[ticket], reason))
                 case Ended(status):
                     self._spawn(self.hooks.ended(status))
+                case Drafting(ticket, findings, source):
+                    self._spawn(self.hooks.drafting(self.t.t[ticket], findings, source))
         if self._held and self.t.active() == [self._held[0]]:     # the others have drained
             (tid, outcome), self._held = self._held, None
             await self._carry(await self._outcome(self.t.t[tid], outcome))

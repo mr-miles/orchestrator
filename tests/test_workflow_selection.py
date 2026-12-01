@@ -52,9 +52,7 @@ def _flow(tmp_path, *, second: bool = True) -> Flow:
 async def _start(f: Flow, workflow: str | None = None):
     await f.git.ensure()
     f.ctl.svc.tmp.mkdir(parents=True, exist_ok=True)
-    f.ce = await f.ctl.start_change("Say hello", REPO, workflow)
-    await f.settle()
-    return f.ce
+    return await f.start_change("Say hello", workflow=workflow)
 
 
 def _describe_goal(ce) -> str:

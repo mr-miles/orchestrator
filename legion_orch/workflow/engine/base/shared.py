@@ -47,6 +47,8 @@ class Services:
     github: GitHub = field(default_factory=GitHub)
     # optional OpenTelemetry tracing (off unless configured)
     telemetry: Telemetry = field(default_factory=Telemetry.off)
+    # the drafting workspace (legion_orch.drafting.link.DraftingLink), once the controller has one
+    drafting: Any = None
 
     def hub(self, workspace: str) -> GitRemote:
         """The hub of ``workspace`` (a configured workspace's name)."""

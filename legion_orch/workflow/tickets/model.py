@@ -17,6 +17,7 @@ GROUPING = "grouping"
 class Status(StrEnum):
     PENDING = "pending"        # not started
     WORKING = "working"        # its own work is under way (an agent's run, a controller action)
+    DRAFTING = "drafting"      # held with the user in the drafting workspace: no run until Finalise
     SUBTASKS = "subtasks"      # its subtask groups are running
     CHECKING = "checking"      # its criteria are running, in order
     MERGING = "merging"        # passed its criteria; its commit is being merged into the parent's
@@ -93,6 +94,9 @@ class Ticket(BaseModel):
                                            # plan's files_modified (request_scope), already added
     keep: bool = False                     # (an agent's) its sandbox stays, stopped, after it closes
                                            # until its parent does: others consult its agent
+    drafting: bool = False                 # (an agent's) drafted with the user first: held in
+                                           # ``drafting`` until Finalise releases its publish run
+    signer: str | None = None              # (sign-offs) who signs: ``requester``, or decision owners
     # state
     status: Status = Status.PENDING
     attempt: int = 0                       # rounds of its own work so far (0: not started)
@@ -109,6 +113,7 @@ class Ticket(BaseModel):
     held: Literal["start", "retry"] | None = None   # (paused) what it does on resume
     paused: list[str] = []                 # (the root) why the workflow is paused: none – it runs
     merging: bool = False                  # its merge is owed (merging, or waiting after a merge error)
+    released: bool = False                 # (drafting) Finalise released this round's publish run
 
     @property
     def has_work(self) -> bool:

@@ -13,9 +13,11 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit, urlunsplit
 
 from ....bus import AgentStarted, TurnEnded
 from ....config import agent_command
+from ....drafting.model import DRAFTING_ROLES
 from ....sandbox import (
     AGENT_PREFIX,
     agentlog,
@@ -224,11 +226,11 @@ class AgentRuns:
             {"LEGION_RESUME_SESSION": sid} if sid else {})
         d = write_payload(self.c.run_dir(f"{run.id}-turn{turn}") / "payload", env,
                           prompt=CONTINUE_PROMPT.format(task=run.id, message=message),
-                          soul=self.c.assets.soul_text(run.soul), mcp=self._mcp_json())
+                          soul=self.c.assets.soul_text(run.soul), mcp=self._mcp_json(run.role))
         await self.sandboxes.upload(run.sandbox, d)
         return await self.sandboxes.start_agent(run.sandbox, self.c.run_dir(run.id) / "agent.log")
 
-    def _mcp_json(self) -> str:
+    def _mcp_json(self, role: str | None = None) -> str:
         # No credential: the OpenShell gateway injects the bearer for the controller endpoint.
         # With the local runner the bearer is in the process env (gateway emulation) and Claude
         # Code expands ${LEGION_ACCESS_TOKEN} in the MCP config at start-up.
@@ -236,7 +238,11 @@ class AgentRuns:
         server = {"type": "http", "url": self.c.mcp_url, "alwaysLoad": True}
         if self.c.cfg.identity.dev_spire:
             server["headers"] = {"Authorization": "Bearer ${LEGION_ACCESS_TOKEN}"}
-        return json.dumps({"mcpServers": {"legion": server}}, indent=2)
+        servers = {"legion": server}
+        if role in DRAFTING_ROLES:        # the drafting tools, on the same listener (03 § 4)
+            u = urlsplit(self.c.mcp_url)
+            servers["drafting"] = server | {"url": urlunsplit(u._replace(path="/drafting/mcp"))}
+        return json.dumps({"mcpServers": servers}, indent=2)
 
     def _env(self, run: Run, *, tools: bool = True) -> dict[str, str]:
         env = {
@@ -577,7 +583,7 @@ class AgentRuns:
             run.resumed_from, run.resumed_session = found
             env["LEGION_RESUME_SESSION"] = run.resumed_session
         d = write_payload(self.c.run_dir(run.id) / "payload", env, prompt=prompt,
-                          soul=rendered.soul, mcp=self._mcp_json())
+                          soul=rendered.soul, mcp=self._mcp_json(run.role))
         write_skills(d / SKILLS_DIR, rendered.skills)
         for rel, text in handler_for(run.role).payload_files(self.roles,
                                                              self._ticket_of(run.ticket),

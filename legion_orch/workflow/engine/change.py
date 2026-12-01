@@ -77,10 +77,12 @@ class ChangeEngine(ChangeCore):
 
         self.seed_attention()
 
-    def start(self, goal: str, workspace: str, workflow: str = DEFAULT_WORKFLOW) -> None:
+    def start(self, goal: str, workspace: str, workflow: str = DEFAULT_WORKFLOW,
+              requester: str | None = None) -> None:
         """Initialise a new change in ``workspace`` (the caller holds the lock): its skeleton;
         once the workspace is synced (its base), its root starts."""
-        self.st.change = Change(id=self.cid, goal=goal, workspace=workspace, workflow=workflow)
+        self.st.change = Change(id=self.cid, goal=goal, workspace=workspace, workflow=workflow,
+                                requester=requester or None)
         self.trace.begin(workspace)
         self._agent_runner.open_change()                     # its orchestrator, its resolver
         self.write_record("control/goal.md", f"# Goal\n\n{goal}\n\nWorkspace: `{workspace}`\n")
@@ -353,6 +355,32 @@ class ChangeEngine(ChangeCore):
     # ------------------------------------------------------------------ the workflow
     def before_save(self) -> None:
         self._flow.housekeeping()
+        if self.svc.drafting is not None and self.st.tickets:
+            self.svc.drafting.sync(self.cid, self.st.tickets)   # stage states follow tickets
+
+    @property
+    def drafting(self):
+        """The drafting workspace's link (legion_orch.drafting.link), or None."""
+        return self.svc.drafting
+
+    async def finalise_stage(self, stage: str) -> ActionResult:
+        """The user finalised a drafting stage: it freezes, and its ticket's publish run starts
+        (03 § 2, 06 § Publishing)."""
+        link = self.svc.drafting
+        if link is None:
+            raise WorkflowError("drafting isn't set up")
+        async with self.lock:
+            tid = link.finalisable(self.cid, stage)
+            self.save()
+        try:
+            await self._flow.runner.finalise(tid)
+        except Exception:
+            async with self.lock:
+                link.unfreeze(self.cid, stage)
+                self.save()
+            raise
+        t = self.tickets.t.get(tid)
+        return ActionResult(note=f"{stage}: finalised", status=str(t.status) if t else None)
 
     @property
     def workflow(self) -> TicketFlow:

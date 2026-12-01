@@ -69,7 +69,8 @@ def resign(t: Mapping[str, Ticket], plan: Replan,
             y.criteria = [*y.criteria, sid]
             a.tree.append(Ticket(id=sid, parent=y.id, role="criterion", type=SIGNOFF,
                                  goal=model.goal, signs=signs, waivable=model.waivable,
-                                 applies=model.applies if model.applies in signs else None))
+                                 applies=model.applies if model.applies in signs else None,
+                                 signer=model.signer))
             added.append(sid)
     return added
 

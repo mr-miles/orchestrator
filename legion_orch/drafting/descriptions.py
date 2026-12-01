@@ -141,7 +141,8 @@ DESCRIPTIONS: dict[str, str] = {
         "Publish runs only. The stage's files rendered for the document store, with their paths "
         "and schemas; their hashes are recorded. Write each with `docs_write` on the legion "
         "server exactly as given (a guard compares them), `report(dry_run=true)`, then "
-        "`report(DONE)` attesting them all. If `docs_write` refuses a file, report FAILED with "
-        "the refusal; don't edit the content and don't report BLOCKED."
+        "`report(DONE)` attesting them all. If `docs_write` refuses a file, say so with "
+        "`progress()` and end your turn without reporting; don't edit the content and don't "
+        "report BLOCKED."
     ),
 }

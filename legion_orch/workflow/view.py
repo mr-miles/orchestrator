@@ -61,6 +61,7 @@ class RoleContext(ChangeView, Protocol):
     Handlers never touch engine internals."""
 
     assets: Any        # workflow.assets.Assets (roles, schemas)
+    drafting: Any      # legion_orch.drafting.link.DraftingLink, or None
 
     def event(self, kind: str, message: str, ticket: str | None = None,
               run: str | None = None) -> None: ...

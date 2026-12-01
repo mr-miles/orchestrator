@@ -3,6 +3,9 @@
 
 # ---- agents' outputs: under their ticket's directory (tickets/<id>/), by the name the role's
 # prompt gives them
+- {pattern: "tickets/*/intent.md", schema: intent}
+- {pattern: "tickets/*/supporting/interview.json", schema: interview}
+- {pattern: "tickets/*/feedback/*.md", schema: feedback}
 - {pattern: "tickets/*/requirements.md", schema: requirements}
 - {pattern: "tickets/*/risk.json", schema: risk}
 - {pattern: "tickets/*/questions.md", schema: questions}

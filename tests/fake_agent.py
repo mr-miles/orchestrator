@@ -34,12 +34,12 @@ REPO = "app"
 _id = 0
 
 
-def call(name, **args):
+def call(name, _url=None, **args):
     global _id
     _id += 1
     body = json.dumps({"jsonrpc": "2.0", "id": _id, "method": "tools/call",
                        "params": {"name": name, "arguments": args}}).encode()
-    req = urllib.request.Request(URL, data=body, method="POST", headers={
+    req = urllib.request.Request(_url or URL, data=body, method="POST", headers={
         "Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18"})
     with urllib.request.urlopen(req) as r:
@@ -102,7 +102,16 @@ def main():
     role, attempt = a["role"], a["attempt"]
     me = f"tickets/{a['ticket_id']}"                    # its ticket's directory: its write scope
     call("progress", message=f"{role} starting attempt {attempt}", percent=5)
-    if role == "intake":
+    if role == "explorer":
+        # the intent's publish run: the drafting server is in this role's MCP config
+        servers = json.load(open(os.path.join(SB, "payload", "mcp.json")))["mcpServers"]
+        drafting = servers["drafting"]["url"]
+        files = call("publish_render", _url=drafting, stage="intent")["files"]
+        atts = {f["path"]: write(f["path"], f["content"]) for f in files}
+        call("report", status="DONE", summary="the intent, as finalised",
+             attestations=list(atts.values()), outputs={"intent": atts[f"{me}/intent.md"]})
+
+    elif role == "intake":
         req = write(f"{me}/requirements.md",
                     "# Requirements\n\n- REQ-1: greet.txt says hello\n- REQ-2: bye.txt says goodbye\n")
         signals = [{"name": n, "score": 0, "rationale": "not affected"} for n in (

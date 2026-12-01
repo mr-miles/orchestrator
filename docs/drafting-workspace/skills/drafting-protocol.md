@@ -270,8 +270,9 @@ The person pressed Finalise; the stage is frozen. This run is your ticket's atte
    attesting every file you wrote. Then end your turn.
 
 If `docs_write` refuses a file, the draft has a problem the checks missed. Don't edit the
-content and don't report BLOCKED: `report( status = "FAILED", … )` with the refusal. The stage
-goes back to drafting and the person is told.
+content and don't report (Legion's reports are only DONE or BLOCKED, and BLOCKED goes to the
+operator): `progress( message = "<the refusal>" )`, then end your turn. The run fails; once its
+attempts are used up the stage goes back to drafting and the person is told why.
 
 Never publish outside a publish run, and never write to the document store during drafting
 (`feedback_raise` writes for you).

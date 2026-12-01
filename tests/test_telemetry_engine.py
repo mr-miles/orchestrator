@@ -7,7 +7,7 @@ import asyncio
 import time
 
 import pytest
-from engine_harness import REPO, Flow
+from engine_harness import Flow
 
 from legion_orch import telemetry
 from legion_orch.telemetry import NullTrace, Telemetry, trace_id_for
@@ -26,8 +26,7 @@ async def traced(tmp_path, exporter=None, goal="Say hello", *, batch=False) -> F
         f.ctl.svc.telemetry = Telemetry.for_exporter(exporter, batch=batch)
     await f.git.ensure()
     f.ctl.svc.tmp.mkdir(parents=True, exist_ok=True)
-    f.ce = await f.ctl.start_change(goal, REPO)
-    await f.settle()
+    await f.start_change(goal)
     return f
 
 

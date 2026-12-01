@@ -50,12 +50,23 @@ skeleton:
             - id: H-S
               type: "human:signoff"
               signs: [selection]
+    - id: intent                    # the intent, drafted with the requester (drafting workspace)
+      subtasks:
+        - id: explore
+          type: "agent:explorer"
+          goal: "the intent: a structured version of the change description"
+          drafting: true            # with the user until Finalise; then the publish run
+          criteria:
+            - id: H-0
+              type: "human:signoff"
+              signs: [intent]
+              signer: requester     # the person who drafted it
     - id: requirements
       subtasks:
         - id: intake
           type: "agent:intake"
           goal: "one requirement per selected finding, and the risk assessment"
-          inputs: [selection]
+          inputs: [selection, intent]
           criteria:                 # on the intake: a rejection reworks it
             - id: H-1
               type: "human:signoff"

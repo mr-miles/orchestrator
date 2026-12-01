@@ -175,6 +175,19 @@ class FakeRunner(Runner):
                              if all(sb.labels.get(k) == v for k, v in (selector or {}).items())),
                        complete=self.list_complete)
 
+    def forget(self, sandboxes: set[str] | None = None) -> None:
+        """Clear the record of what was done (not the gateway's sandboxes): what a test sees
+        starts here. ``sandboxes``: only what concerns these."""
+        for name in ("created", "uploads", "deleted", "started", "stopped", "restarted",
+                     "run_envs", "mcp_configs", "execs", "reflected"):
+            xs = getattr(self, name)
+            if sandboxes is None:
+                xs.clear()
+            elif name in ("created", "uploads", "deleted", "started", "stopped", "restarted"):
+                xs[:] = [x for x in xs if not any(sb in x for sb in sandboxes)]
+            elif name in ("execs", "reflected"):
+                xs[:] = [x for x in xs if x[0] not in sandboxes]
+
 
 class FakeBuilder(EnvironmentBuilder):
     """Records the images provisioning asks for; ``fail`` makes the
@@ -320,13 +333,29 @@ class Flow:
 
     @classmethod
     async def create(cls, tmp_path: Path, goal: str = "Say hello", *, blank_repo: bool = False,
-                     **limits) -> Flow:
+                     intent: bool = True, requester: str | None = None, **limits) -> Flow:
+        """A started change. ``intent``: its intent drafted, published and signed (H-0), so
+        the flow stands at intake, as every workflow's work starts there."""
         f = cls(tmp_path, blank_repo=blank_repo, **limits)
         await f.git.ensure()
         f.ctl.svc.tmp.mkdir(parents=True, exist_ok=True)
-        f.ce = await f.ctl.start_change(goal, REPO)
-        await f.settle()
+        await f.start_change(goal, requester=requester, intent=intent)
         return f
+
+    async def start_change(self, goal: str = "Say hello", workspace: str = REPO, *,
+                           workflow: str | None = None, requester: str | None = None,
+                           intent: bool = True) -> ChangeEngine:
+        """Start a change (it becomes ``self.ce`` unless one is set already: a second change
+        in the same test); ``intent``: through its intent stage to intake."""
+        ce = await self.ctl.start_change(goal, workspace, workflow, requester=requester)
+        mine, self.ce = self.ce, ce
+        try:
+            await self.settle()
+            if intent and "explore" in ce.st.tickets:
+                await self.explore(forget=mine is None)
+        finally:
+            self.ce = mine or ce
+        return ce
 
     # ------------------------------------------------------------------ driving
     async def restart(self, *, recover: bool = False) -> tuple[Controller, ChangeEngine]:
@@ -443,6 +472,61 @@ class Flow:
         res = await self.ce.change_action(action, approver, payload)
         await self.settle()
         return res
+
+    # ------------------------------------------------------------------ the intent stage
+    INTENT = {"summary": "Greet the user.",
+              "why": "Nobody says hello today.",
+              "who": "- The user: is greeted",
+              "outcomes": "- The user is greeted.",
+              "scenarios": "- When the program runs, it says hello.",
+              "in_scope": "- Printing a greeting",
+              "out_of_scope": "- Translations",
+              "success_measures": "- Running it prints hello."}
+
+    async def draft_intent(self, sections: dict[str, str] | None = None) -> None:
+        """The explorer drafts the intent and the person agrees its play-back (no turns: the
+        drafts are written directly, as the agent's tools would)."""
+        from legion_orch.drafting import Actor
+        d, iv, cid = self.ctl.drafts, self.ctl.interview, self.ce.cid
+        agent = Actor.agent("explorer", self.ce.drafting.store._stage(cid, "intent")["ticket_id"])
+        for key, content in (sections or self.INTENT).items():
+            d.section_set(agent, cid, "intent", key, content,
+                          d.read(cid, "intent", [key])["sections"][0]["hash"] or None)
+        [q] = iv.ask(agent, cid, [{"title": "Is this the intent?", "body": "Here it is: …",
+                                   "kind": "confirm",
+                                   "raised_by": {"kind": "explorer", "ref": "playback"}}])["ids"]
+        iv.answer(Actor.user("miles"), cid, q, {"value": "yes"}, iv.questions(cid)[q]["hash"])
+
+    async def publish(self, tid: str, stage: str, outputs: dict[str, str], *,
+                      tamper: str | None = None, exit_agent: bool = True):
+        """Play a drafting ticket's publish run: publish_render, write every file as rendered
+        (``tamper``: that path changed), report DONE naming ``outputs`` (name -> path)."""
+        from legion_orch.drafting.publish import publish_render
+        run = self.run(tid)
+        files = publish_render(self.ctl.drafts, self.ctl.interview, self.ce.cid, stage)["files"]
+        atts = {}
+        for f in files:
+            content = f["content"] + ("\n<!-- changed -->\n" if f["path"] == tamper else "")
+            v = await self.ce.agent_write(run, f["path"], content, self.ce.latest(f["path"]))
+            atts[f["path"]] = v.attestation
+        return await self.report(run, list(atts.values()),
+                                 outputs={n: atts[p] for n, p in outputs.items()},
+                                 exit_agent=exit_agent)
+
+    async def explore(self, approver: str | None = None, *, forget: bool = False,
+                      sections: dict[str, str] | None = None) -> None:
+        """The intent stage end to end: drafted, finalised, published, signed at H-0.
+        ``forget``: the fake runner's record starts after it (tests look from intake on);
+        ``sections``: written over the default intent's (e.g. its Sources)."""
+        await self.draft_intent({**self.INTENT, **(sections or {})})
+        await self.ce.finalise_stage("intent")
+        await self.settle()
+        await self.publish("explore", "intent", {"intent": "tickets/explore/intent.md"})
+        if forget:
+            self.runner.forget()
+        await self.signoff("H-0", approver=approver or self.ce.change.requester or "miles")
+        if forget:                      # its sandbox goes once H-0 has passed
+            self.runner.forget({r.sandbox for r in self.runs("explore") if r.sandbox})
 
     # ------------------------------------------------------------------ playing an agent
     async def write(self, run: Run, rel: str, content: str | dict) -> str:

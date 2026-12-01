@@ -23,6 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from .descriptions import DESCRIPTIONS
 from .interview import Interview
 from .model import DRAFTING_ROLES, Actor, DraftError
+from .publish import publish_render
 from .store import DraftStore
 
 INSTRUCTIONS = """Drafting tools: you and one person write this stage's documents together.
@@ -36,7 +37,8 @@ DOC_TOOLS = ("draft_overview", "draft_read", "draft_schema", "comments_list", "s
              "focus", "notes_append", "comment_reply", "activity_post", "stage_check")
 INTERVIEW_TOOLS = ("interview_read", "questions_ask", "question_revise", "question_withdraw",
                    "question_incorporated", "question_link")
-SERVED = DOC_TOOLS + INTERVIEW_TOOLS
+PUBLISH_TOOLS = ("publish_render",)
+SERVED = DOC_TOOLS + INTERVIEW_TOOLS + PUBLISH_TOOLS
 # The gateway's allowlist for /drafting/mcp (${DRAFTING_TOOLS}) is generated from this list.
 DRAFTING_TOOLS = SERVED
 
@@ -178,6 +180,15 @@ def build_drafting_mcp(store: DraftStore, caller: Caller, middleware: list | Non
     @tool("question_incorporated")
     async def question_incorporated(ctx: Context, id: str, sections: list[dict[str, str]]) -> dict:
         return call(ctx, lambda change, a: interview.incorporated(a, change, id, sections))
+
+    @tool("publish_render")
+    async def publish_render_(ctx: Context, stage: str) -> dict:
+        def run(change, a):
+            st = stage_of(change, a)
+            if st is None or st["stage"] != stage:
+                raise DraftError("stage_readonly", f"You publish your own stage, not {stage}.")
+            return publish_render(store, interview, change, stage)
+        return call(ctx, run)
 
     @tool("question_link")
     async def question_link(ctx: Context, id: str, sections: list[dict[str, str]],
