@@ -102,7 +102,8 @@ async def build_mcp_app(ctl: Controller) -> Starlette:
         ce.connected(run)
         return ce.cid, run.ticket, run.role, run.id
 
-    drafting = build_drafting_mcp(ctl.drafts, caller, middleware=[tools_only]).streamable_http_app(
+    drafting = build_drafting_mcp(ctl.drafts, caller, middleware=[tools_only],
+                                  interview=getattr(ctl, "interview", None)).streamable_http_app(
         streamable_http_path=DRAFTING_MCP_PATH, **opts)
 
     @contextlib.asynccontextmanager
@@ -553,7 +554,7 @@ def build_app(ctl: Controller) -> Starlette:
         Route("/api/doc/diff", doc_diff),
         Route("/api/doc/raw", doc_raw),
         Route("/api/runs/{run_id}/log", run_log),
-        *drafting_routes(ctl.drafts, api),
+        *drafting_routes(ctl.drafts, api, getattr(ctl, "interview", None)),
         # last: the UI's bundle and public files (anything else, by any method, is a 404)
         Route("/{path:path}", ui_file, methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]),
     ], lifespan=lifespan)

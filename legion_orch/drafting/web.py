@@ -14,6 +14,7 @@ from collections.abc import Callable
 from starlette.requests import Request
 from starlette.routing import Route
 
+from .interview import Interview
 from .model import Actor, DraftError
 from .store import DraftStore
 
@@ -21,7 +22,9 @@ STATUS = {"conflict": 409, "section_locked": 409, "find_none": 409, "find_ambigu
           "unknown_change": 404, "unknown_stage": 404, "unknown_doc": 404,
           "unknown_section": 404, "unknown_thread": 404,
           "agent_only": 403, "user_only": 403, "use_question_tools": 403, "stale_ticket": 403,
-          "stage_readonly": 409, "stage_publishing": 409, "stage_frozen": 409}
+          "stage_readonly": 409, "stage_publishing": 409, "stage_frozen": 409,
+          "unknown_question": 404, "question_settled": 409, "question_open": 409,
+          "no_recommendation": 409, "not_agreeable": 409, "linked": 409}
 
 BASE = "/api/changes/{cid}/drafts"
 
@@ -30,7 +33,10 @@ def user(body: dict) -> Actor:
     return Actor.user(str(body.get("approver") or ""), str(body.get("client_id") or "") or None)
 
 
-def drafting_routes(store: DraftStore, api: Callable) -> list[Route]:
+def drafting_routes(store: DraftStore, api: Callable, interview: Interview | None = None,
+                    on_wake: Callable[[str, str, str, str | None], None] | None = None) -> list[Route]:
+    """``on_wake(change, stage, trigger, detail)`` feeds the wake scheduler (08; wired in M4)."""
+    wake = on_wake or (lambda *a: None)
     def cid(request: Request) -> str:
         return request.path_params["cid"]
 
@@ -125,8 +131,81 @@ def drafting_routes(store: DraftStore, api: Callable) -> list[Route]:
     async def mode(request: Request, body: dict):
         return store.set_mode(user(body), cid(request), p(request, "stage"), str(body.get("mode") or ""))
 
+    # ----------------------------------------------------------------------- interview
+    def q_stage(request: Request) -> str:
+        return interview._get(cid(request), p(request, "qid"))["stage"]
+
+    @api()
+    async def interview_read(request: Request):
+        q = request.query_params
+        return interview.read(cid(request), q.get("stage"), q.get("status"))
+
+    @api(write=True)
+    async def answer(request: Request, body: dict):
+        out = interview.answer(user(body), cid(request), p(request, "qid"), body.get("answer") or {},
+                               body.get("if_hash"))
+        wake(cid(request), q_stage(request), "answer", p(request, "qid"))
+        return out
+
+    @api(write=True)
+    async def agree(request: Request, body: dict):
+        out = interview.agree(user(body), cid(request), p(request, "qid"), body.get("if_hash"),
+                              body.get("note"))
+        wake(cid(request), q_stage(request), "agree", p(request, "qid"))
+        return out
+
+    @api(write=True)
+    async def agree_all(request: Request, body: dict):
+        hashes = body.get("questions") or {}
+        if not isinstance(hashes, dict):
+            raise DraftError("invalid", "questions is {question id: hash}")
+        out = interview.agree_all(user(body), cid(request), hashes)
+        for qid in out["agreed"]:
+            wake(cid(request), interview._get(cid(request), qid)["stage"], "agree", qid)
+        return out
+
+    @api(write=True)
+    async def not_sure(request: Request, body: dict):
+        out = interview.not_sure(user(body), cid(request), p(request, "qid"), body.get("if_hash"),
+                                 body.get("note"))
+        wake(cid(request), q_stage(request), "not_sure", p(request, "qid"))
+        return out
+
+    @api(write=True)
+    async def out_of_scope(request: Request, body: dict):
+        out = interview.out_of_scope(user(body), cid(request), p(request, "qid"),
+                                     body.get("if_hash"), body.get("note"))
+        wake(cid(request), q_stage(request), "out_of_scope", p(request, "qid"))
+        return out
+
+    def drafting_stage(request: Request) -> str:
+        st = [s["stage"] for s in store.overview(cid(request))["stages"] if s["state"] == "drafting"]
+        if not st:
+            raise DraftError("stage_readonly", "No stage is being drafted.")
+        return st[-1]
+
+    @api(write=True)
+    async def done_for_now(request: Request, body: dict):
+        wake(cid(request), drafting_stage(request), "done_for_now", None)
+        return {"ok": True}
+
+    @api(write=True)
+    async def leave(request: Request, body: dict):
+        wake(cid(request), drafting_stage(request), "leave", None)
+        return {"ok": True}
+
     d = BASE + "/docs/{doc:path}"
-    return [
+    interview_routes = [] if interview is None else [
+        Route(BASE + "/interview", interview_read),
+        Route(BASE + "/interview/agree-all", agree_all, methods=["POST"]),
+        Route(BASE + "/interview/done-for-now", done_for_now, methods=["POST"]),
+        Route(BASE + "/interview/leave", leave, methods=["POST"]),
+        Route(BASE + "/interview/{qid}/answer", answer, methods=["POST"]),
+        Route(BASE + "/interview/{qid}/agree", agree, methods=["POST"]),
+        Route(BASE + "/interview/{qid}/not-sure", not_sure, methods=["POST"]),
+        Route(BASE + "/interview/{qid}/out-of-scope", out_of_scope, methods=["POST"]),
+    ]
+    return interview_routes + [
         Route(BASE, overview),
         Route(d + "/schema", schema),
         Route(d + "/refs/{section}", refs),
