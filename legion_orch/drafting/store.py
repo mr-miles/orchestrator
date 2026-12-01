@@ -136,13 +136,13 @@ class _Tx:
 
     def record(self, kind: str, doc: str | None, section: str | None = None, *,
                before: Any = None, after: Any = None, edits: list | None = None,
-               detail: dict | None = None) -> int:
+               detail: dict | None = None, undo_of: str | None = None) -> int:
         self.rev += 1
         self.records.append({
             "id": ulid("dc_"), "rev": self.rev, "at": _now_iso(self.store.clock()),
             "actor": self.actor.to_dict() | {"call_id": self.call_id}, "doc": doc,
             "section": section, "kind": kind, "before": before, "after": after, "edits": edits,
-            "detail": detail})
+            "detail": detail} | ({"undo_of": undo_of} if undo_of else {}))
         return self.rev
 
 
@@ -962,7 +962,8 @@ class DraftStore:
             tx = _Tx(self, change, actor)
             rev = tx.record("block_retired", doc, block_id, before=block["title"],
                             detail={"block": block_id, "reason": reason, "sections": keys,
-                                    "content": {k: rows[k]["content"] for k in keys}})
+                                    "content": {k: rows[k]["content"] for k in keys},
+                                    "author": block.get("author")})
             for k in keys:
                 tx.sections[(doc, k)] = None
             tx.docs[doc] = rec | {"blocks": blocks, "updated_rev": rev,
@@ -1101,6 +1102,8 @@ class DraftStore:
             if c["actor"]["kind"] == "agent":
                 continue
             item = {k: c[k] for k in ("rev", "doc", "section", "kind", "actor")}
+            if c.get("undo_of"):
+                item["undo_of"] = c["undo_of"]
             if c["kind"].startswith("comment_"):
                 comments.append(item | {"thread": (c["detail"] or {}).get("thread"),
                                         "text": c["after"]})
@@ -1154,6 +1157,36 @@ class DraftStore:
                     if m:
                         out.append({"id": m.group(1), "text": " ".join(m.group(2).split()),
                                     "doc": ref["doc"], "section": key})
+            return out
+
+    def backlinks(self, change: str, doc: str) -> dict[str, list[dict]]:
+        """What points at each item of ``doc`` (09 § Navigating the linked chain), computed, not
+        stored: the reference lists citing it (a requirement's "From" citing an outcome) and,
+        for a requirement, its delta spec. ``{id: [{doc, section, target, label}]}``."""
+        with self.lock:
+            self._doc(change, doc)
+            out: dict[str, list[dict]] = {}
+            for rec in self._docs(change):
+                if doc == "requirements" and rec["doc"].startswith("specs/"):
+                    out.setdefault(rec["doc"][6:], []).append(
+                        {"doc": rec["doc"], "section": None, "target": None, "label": "Delta spec"})
+                rules = self.rules_of(rec) if rec["kind"] == "markdown" else None
+                if rules is None:
+                    continue
+                rows = self._sections(change, rec["doc"])
+                for key, row in rows.items():
+                    part = rules.part(key)
+                    ref = part.rule.get("item_ref") if part else None
+                    if not ref or ref.get("doc") != doc:
+                        continue
+                    block = key.split(".", 1)[0] if "." in key else None
+                    label = block or f"{rec['title'] or rec['doc']} › {part.title}"
+                    for src in rules.section_items(key, row["content"]) or []:
+                        m = re.match(r"^([A-Z][A-Z0-9]*-[1-9][0-9]*)\b", src.strip())
+                        if m:
+                            out.setdefault(m.group(1), []).append(
+                                {"doc": rec["doc"], "section": key, "target": block or key,
+                                 "label": label})
             return out
 
     # ===================================================================== migration

@@ -9,9 +9,9 @@ exactly what was rendered.
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Mapping
 
+from .history import History
 from .interview import Interview, render_decisions_md, render_interview_json, render_questions_md
 from .model import CONTENT, INTERVIEW, NOTES, Actor, DraftError
 from .store import DraftStore, _Tx
@@ -54,7 +54,7 @@ def render_stage(store: DraftStore, interview: Interview | None, change: str, st
     files.append({"path": f"{sup}/notes.md", "schema": "markdown",
                   "content": "# Notes\n\n" + (notes["content"] + "\n" if notes else "No notes.\n")})
     files.append({"path": f"{sup}/activity.md", "schema": "markdown",
-                  "content": render_activity_md(store, change, stage)})
+                  "content": render_activity_md(store, change, stage, interview)})
     return files
 
 
@@ -88,39 +88,10 @@ def render_comments_md(store: DraftStore, change: str, stage: str) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-PHRASES = {"section_set": "written", "section_edited": "edited", "section_cleared": "cleared",
-           "block_added": "added", "block_retired": "removed", "block_retitled": "retitled",
-           "question_asked": "asked", "question_answered": "answered",
-           "question_incorporated": "answer worked in", "question_withdrawn": "withdrawn",
-           "question_out_of_scope": "put out of scope", "question_not_sure": "marked not sure",
-           "comment_added": "commented", "comment_replied": "replied to a comment"}
-
-
-def render_activity_md(store: DraftStore, change: str, stage: str) -> str:
+def render_activity_md(store: DraftStore, change: str, stage: str,
+                       interview: Interview | None = None) -> str:
     """Plain-language activity on the stage since its previous publish (10, Q61)."""
-    st = store._stage(change, stage)
-    since = st.get("published_rev") or 0
-    docs = {d["doc"] for d in store._docs(change) if d["stage"] == stage}
-    lines = [f"# Activity — {stage}", ""]
-    counts: dict[str, int] = {}
-    for c in reversed(store.history(change, limit=100_000)):
-        if c["rev"] <= since:
-            continue
-        stage_q = c["doc"] == INTERVIEW and json.loads(c["after"] or "{}").get("stage") == stage
-        if c["doc"] not in docs and not stage_q:
-            continue
-        what = PHRASES.get(c["kind"])
-        if what is None:
-            continue
-        who = "Agent" if c["actor"]["kind"] == "agent" else c["actor"]["id"]
-        counts[who] = counts.get(who, 0) + 1
-        where = c["section"] if c["doc"] == INTERVIEW else f"{c['doc']} › {c['section'] or ''}".rstrip(" ›")
-        lines.append(f"- {c['at'][:16].replace('T', ' ')} · {who} · {where} {what}")
-    if not counts:
-        lines.append("No changes since the previous version.")
-    else:
-        lines += ["", "Totals: " + ", ".join(f"{n} by {w}" for w, n in counts.items()) + "."]
-    return "\n".join(lines) + "\n"
+    return History(store, interview).activity_md(change, stage)
 
 
 def check_render(render: Mapping[str, str] | None, attested: Mapping[str, str]) -> list[str]:

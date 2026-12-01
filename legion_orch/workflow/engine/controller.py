@@ -13,6 +13,7 @@ from ...config import Config
 from ...drafting import DraftStore, Interview
 from ...drafting.events import DraftEvents
 from ...drafting.feedback import Feedback
+from ...drafting.history import History
 from ...drafting.link import DraftingLink
 from ...drafting.turns import DraftingTurns
 from ...git import GitRemote, PushScope
@@ -126,8 +127,10 @@ class Controller:
         self.a2a = None                     # the A2A transport (server/a2a.py), once it is up
         # the drafts view's events on the change stream (11 § Event stream)
         self._loop: asyncio.AbstractEventLoop | None = None
+        self.draft_history = History(self.drafts, self.interview)   # undo, bookmarks (10)
         self.draft_events = DraftEvents(self.drafts, interview=self.interview,
-                                        feedback=self.feedback, notify=self._bump_any_thread)
+                                        feedback=self.feedback, history=self.draft_history,
+                                        notify=self._bump_any_thread)
         if self.svc.drafting is not None:
             self.svc.drafting.on_turn = self.draft_events.turn_state
             self.drafting_turns.on_state = self.draft_events.turn_state

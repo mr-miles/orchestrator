@@ -633,6 +633,15 @@ Interview, comments and the agent's activity. It follows the change's event stre
 events carry ids (`<epoch>:<seq>`), a reconnect replays what it missed from a ring of the last
 1 000, and a restart (another epoch) or a gap gets a fresh `drafts_snapshot`.
 
+**History and undo.** Every draft write is a change record, so a document shows what someone
+else changed since the person last looked (a margin marker and a word diff per section, removed
+items with Restore, "Changes since you last looked" with Done), and its **History** groups the
+records by agent turn or editing session, each with a plain summary. **Undo** writes a new
+change that reverses one, only while what it reverses is still current; **Undo turn** reverses
+a whole agent turn in one transaction or refuses; **Restore this version** sets a section back
+as a new edit. None of it works while a stage is publishing or signed: Reopen first. Each
+finished turn's summary shows in Activity, and the agent hears of undos at its next wake.
+
 * **Guards:** G-PR1 – every file `publish_render` rendered is attested, each with exactly the
   rendered content (the person signs what they finalised).
 * **Inputs/context:** the goal; the selection (`design-review`)  **Outputs:** `intent` (the

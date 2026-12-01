@@ -1,6 +1,6 @@
 /** The drafts view's plain helpers (no components): labels, display parsing, what a stage or
  * draft waits on. */
-import type { AnswerValue, FocusInfo, Question, StageName, TurnState } from './drafts'
+import type { ActorRef, AnswerValue, FocusInfo, Question, StageName, TurnState } from './drafts'
 
 export const ID_RE = /^[A-Z][A-Z0-9]*-[1-9][0-9]*$/
 const REF_LINE = /^- ([A-Z][A-Z0-9]*-[1-9][0-9]*)(?: — (.*))?$/
@@ -120,6 +120,8 @@ export interface DraftRow {
   waiting:
     'questions' | 'finalise' | 'agent' | 'publishing' | 'awaiting_signoff' | 'accepted' | 'frozen'
   rev: number
+  /** documents changed by someone else since the viewer last looked */
+  unread?: number
 }
 
 /** What a draft waits on, in plain words; ``you``: it waits for the person. */
@@ -148,4 +150,21 @@ export function waitingText(d: DraftRow): { text: string; you: boolean } {
 /** Whether the agent's "writing here" marker is live on a section. */
 export function focusLive(f: FocusInfo | null | undefined, doc: string, section: string): boolean {
   return !!f && f.doc === doc && f.section === section && Date.parse(f.until) > Date.now()
+}
+
+/** "just now", "2 min ago", "3 h ago", or the date. */
+export function ago(at: string, now = Date.now()): string {
+  const s = Math.max(0, (now - Date.parse(at)) / 1000)
+  if (s < 45) return 'just now'
+  if (s < 3600) return `${Math.round(s / 60)} min ago`
+  if (s < 86_400) return `${Math.round(s / 3600)} h ago`
+  return new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short' })
+}
+
+/** "the agent", "you", "kim", for "Changed by …". */
+export function byWords(by: ActorRef[], me?: string): string {
+  const names = by.map((a) =>
+    a.kind === 'agent' ? 'the agent' : a.kind === 'user' ? (a.id === me ? 'you' : a.id) : 'Legion',
+  )
+  return [...new Set(names)].join(' and ')
 }
