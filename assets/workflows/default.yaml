@@ -32,11 +32,23 @@ skeleton:
     - id: workspace                 # the change's base: its workspace's hub synced first
       type: "controller:sync"
       goal: "the change's base: the workspace synced with its source"
+    - id: intent                    # the intent, drafted with the requester (drafting workspace)
+      subtasks:
+        - id: explore
+          type: "agent:explorer"
+          goal: "the intent: a structured version of the change description"
+          drafting: true            # with the user until Finalise; then the publish run
+          criteria:
+            - id: H-0
+              type: "human:signoff"
+              signs: [intent]
+              signer: requester     # the person who drafted it
     - id: requirements
       subtasks:
         - id: intake
           type: "agent:intake"
           goal: "the requirements and the risk assessment"
+          inputs: [intent]
           criteria:                 # on the intake: a rejection reworks it
             - id: H-1
               type: "human:signoff"

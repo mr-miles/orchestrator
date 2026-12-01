@@ -12,7 +12,6 @@ import yaml
 from engine_harness import (
     ENVIRONMENT,
     ORACLE,
-    REPO,
     ROOT,
     Flow,
     make_config,
@@ -172,8 +171,7 @@ async def test_identical_environments_build_the_same_recipes(f: Flow):
     g.builder = g.ctl.svc.builder = f.builder
     await g.git.ensure()
     g.ctl.svc.tmp.mkdir(parents=True, exist_ok=True)
-    g.ce = await g.ctl.start_change("again", REPO)
-    await g.settle()
+    await g.start_change("again")
     try:
         await g.to_build()
     finally:

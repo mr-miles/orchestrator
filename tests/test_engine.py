@@ -141,12 +141,13 @@ async def test_a_role_handler_that_fails_is_the_controllers_error(f: Flow):
         intake_role.Intake.on_done = original
     # the report is accepted; what it means is applied when the agent's turn ends
     assert out.accepted and "a2a_reply" in out.instruction
+    first = f.runs("intake")[0].id
     assert f.ce.change.goal == "Say hello"     # ... is rolled back
-    assert f.ce.runs["r0001"].status == R_FAILED
-    assert f.ce.runs["r0001"].failure.source == FailureSource.CONTROLLER
+    assert f.ce.runs[first].status == R_FAILED
+    assert f.ce.runs[first].failure.source == FailureSource.CONTROLLER
     await f.settle()
     again = f.run("intake")                                  # retried by itself, at once
-    assert again.id != "r0001" and f.ticket("intake").attempt == 1   # never an attempt
+    assert again.id != first and f.ticket("intake").attempt == 1   # never an attempt
     await f.intake()
     assert f.status("intake") == "checking"
 
@@ -573,8 +574,7 @@ async def test_sandboxes_get_readable_names_never_reused(f: Flow):
     assert all(re.fullmatch(r"lgv-[a-z]+", n) for n in verifiers), verifiers
     assert not set(agents) & set(verifiers)
     assert set(agents) <= f.ctl.used_sandbox_names()
-    other = await f.ctl.start_change("Another goal", REPO)       # unique across changes
-    await f.settle()
+    other = await f.start_change("Another goal")                 # unique across changes
     assert [r.sandbox for r in other.runs.values()] and not (
         {r.sandbox for r in other.runs.values()} & set(agents + verifiers))
 

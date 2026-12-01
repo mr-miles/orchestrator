@@ -9,6 +9,7 @@ import sys
 import textwrap
 from pathlib import Path
 
+import httpx
 import pytest
 
 from legion_orch.config import load_config
@@ -104,9 +105,9 @@ async def _full_workflow(tmp_path):
         await _wait(ctl, lambda: server.started, "server start", 20)
         # two changes share one controller / state_dir and run concurrently
         a = await ctl.start_change("Say hello and goodbye", "app")
-        b = await ctl.start_change("Say hello and goodbye, again", "app")
+        b = await ctl.start_change("Say hello and goodbye, again", "app", requester="sam")
         assert a.cid != b.cid
-        await asyncio.gather(_drive(a), _drive(b))
+        await asyncio.gather(_drive(a, ctl, port), _drive(b, ctl, port, requester="sam"))
         await _event_streams(ctl, cfg, a)
         old_token = ctl.auth.identity.tokens.issue(
             WorkloadBinding(sandbox="s", change=a.cid, task="intake", role="intake"), "x")
@@ -145,8 +146,45 @@ async def _signoff(ce, tid: str, approver: str = "miles", timeout: float = 90) -
     await ce.human_action(tid, "approve", approver)
 
 
-async def _drive(ce):
+INTENT = {"summary": "Greet the user and say goodbye.", "why": "The app says nothing today.",
+          "who": "- The user: is greeted", "outcomes": "- The user is greeted and sent off.",
+          "scenarios": "- When the app runs, it says hello, then goodbye.",
+          "in_scope": "- Two greetings", "out_of_scope": "- Translations",
+          "success_measures": "- Running it prints both lines."}
+
+
+async def _intent(ce, ctl, port: int, requester: str | None) -> None:
+    """The intent stage: drafted in the workspace (the agent's tools and the person's answer,
+    in process), finalised through the operator API, published by the explorer's run (the
+    fake agent, over /drafting/mcp and /mcp), signed at H-0 by the requester."""
+    from legion_orch.drafting import Actor
+    await _wait(ce, lambda: ce.st.tickets["explore"].status == "drafting", "the intent stage")
+    agent, d = Actor.agent("explorer", "explore"), ctl.drafts
+    for key, content in INTENT.items():
+        d.section_set(agent, ce.cid, "intent", key, content, None)
+    [q] = ctl.interview.ask(agent, ce.cid, [{
+        "title": "Is this the intent?", "body": "…", "kind": "confirm",
+        "raised_by": {"kind": "explorer", "ref": "playback"}}])["ids"]
+    ctl.interview.answer(Actor.user(requester or "miles"), ce.cid, q, {"value": "yes"},
+                         ctl.interview.questions(ce.cid)[q]["hash"])
+    base = f"http://127.0.0.1:{port}/api/changes/{ce.cid}/drafts"
+    async with httpx.AsyncClient() as c:
+        r = await c.post(f"{base}/stages/intent/finalise", json={"approver": requester or "miles"})
+        assert r.status_code == 200, r.text
+    await _wait(ce, lambda: "H-0" in ce.signoffs_waiting(), "H-0", 90)
+    assert d.read(ce.cid, "intent")["sections"][0]["content"] == INTENT["summary"]
+    assert ctl.drafts._stage(ce.cid, "intent")["state"] == "awaiting_signoff"
+    if requester:
+        with pytest.raises(WorkflowError, match="requester"):
+            await ce.human_action("H-0", "approve", "miles")
+    await ce.human_action("H-0", "approve", requester or "miles")
+    await _wait(ce, lambda: ctl.drafts._stage(ce.cid, "intent")["state"] == "accepted", "accepted")
+
+
+async def _drive(ce, ctl=None, port=None, requester=None):
     t = ce.st.tickets
+    if ctl is not None:
+        await _intent(ce, ctl, port, requester)
     await _signoff(ce, "H-1")
     await _wait(ce, lambda: ce.change.tier is not None, "the tier, from the signed risk")
     assert ce.change.tier == "R2"               # public_api=2 floor
@@ -201,6 +239,7 @@ async def _r3_workflow(tmp_path):
         await _wait(ctl, lambda: server.started, "server start", 20)
         ce = await ctl.start_change("R3: say hello and goodbye", "app")
         t = ce.st.tickets
+        await _intent(ce, ctl, port, None)
         await _signoff(ce, "H-1")
         await _wait(ce, lambda: ce.change.tier is not None, "the tier, from the signed risk")
         assert ce.change.tier == "R3" and "baseline" in t and "H-2b" in t
@@ -455,7 +494,10 @@ async def test_document_listing_hides_controller_records_unless_asked(tmp_path):
         prefix = f"changes/{f.ce.cid}/"
         default = [d["path"] for d in (await c.get(f"/api/docs?prefix={prefix}")).json()]
         every = [d["path"] for d in (await c.get(f"/api/docs?prefix={prefix}&all=1")).json()]
-    assert default == [prefix + "tickets/intake/requirements.md", prefix + "tickets/intake/risk.json"]
+    mine = [p for p in default if p.startswith(prefix + "tickets/intake/")]
+    assert mine == [prefix + "tickets/intake/requirements.md", prefix + "tickets/intake/risk.json"]
+    assert prefix + "tickets/explore/intent.md" in default      # the intent, as published
+    assert prefix + "tickets/H-0/signoff.json" in default
     control = set(every) - set(default)
     assert prefix + "control/goal.md" in control           # the records are the journal's
     assert any("/control/runs/" in p for p in control)    # runs are audit documents

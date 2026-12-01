@@ -3,6 +3,7 @@ from . import (  # noqa: F401  (registration side effects)
     critic,
     describer,
     design,
+    explorer,
     implementer,
     intake,
     integration,

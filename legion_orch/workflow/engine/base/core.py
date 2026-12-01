@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel
 
 from ....bus import Escalated, Event
-from ....store import DocVersion
+from ....store import DocVersion, SignedResolver
 from ....util import now_iso
 from ... import attention, attest
 from ...attention import AttentionItem
@@ -278,6 +278,19 @@ class ChangeCore:
     @property
     def mcp_url(self) -> str:
         return self.svc.mcp_url
+
+    def signed_resolver(self):
+        """Cross-document schema rules against this change's signed documents (the root's
+        pointers; docs/drafting-workspace/04 § Implementation notes)."""
+        if self.assets is None:
+            return None
+        reg = self.assets.schemas
+
+        def schema_of(path: str):
+            s = reg.get(reg.bound(path))
+            return s.fmt, s.rules
+        pointers = self.tickets.root.pointers if self.st.tickets else {}
+        return SignedResolver(pointers, lambda p, v: self.docs.read(p, v).content, schema_of)
 
     def p(self, rel: str) -> str:
         """Qualify a document path into this change's namespace."""

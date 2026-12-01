@@ -411,6 +411,7 @@ class Change(Record):
     goal: str
     workspace: str                  # the configured workspace (repository) it is made in
     workflow: str = "default"       # the workflow it runs under, set at creation
+    requester: str | None = None    # who started it (the approver name the UI sends): signs H-0
     created_at: str = Field(default_factory=now_iso)
     status: ChangeStatus = ChangeStatus.ACTIVE
     base_sha: str | None = None

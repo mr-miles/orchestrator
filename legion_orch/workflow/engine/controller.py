@@ -11,6 +11,8 @@ from datetime import UTC, datetime
 from ...bus import Bus, DocWritten, Pushed
 from ...config import Config
 from ...drafting import DraftStore, Interview
+from ...drafting.feedback import Feedback
+from ...drafting.link import DraftingLink
 from ...git import GitRemote, PushScope
 from ...identity import WorkloadBinding
 from ...notify import Notifier
@@ -90,8 +92,19 @@ class Controller:
             telemetry=telemetry or Telemetry.from_config(cfg))
         self.svc.docs.on_write.append(self._doc_written)   # projections follow the documents
         self.drafts = DraftStore(conn, lock, assets.schemas)   # the drafting workspace's drafts
+        # earlier stages' documents resolve against the change's signed versions (04)
+        self.drafts.signed = lambda cid: (self.changes[cid].signed_resolver()
+                                          if cid in self.changes else None)
         # the Interview, once its schema ships (M4 adds it to assets/schemas)
         self.interview = Interview(self.drafts) if "interview" in assets.schemas.schemas else None
+        self.feedback = Feedback(self.drafts) if self.interview is not None else None
+        if self.interview is not None:
+            docs = self.svc.docs
+
+            def write(cid: str, path: str, content: str):
+                return docs.write(f"changes/{cid}/{path}", content, author="controller",
+                                  role="controller")
+            self.svc.drafting = DraftingLink(self.drafts, self.interview, self.feedback, write)
         if cfg.environment is not None:   # fail fast: every change would escalate on it
             Library.for_config(cfg, assets.schemas)
         self.version = 0                  # bumped on every visible change (UI streams)
@@ -286,8 +299,8 @@ class Controller:
             await asyncio.sleep(self.REMIND_S)
 
     # ------------------------------------------------------------------ changes
-    async def start_change(self, goal: str, workspace: str,
-                           workflow: str | None = None) -> ChangeEngine:
+    async def start_change(self, goal: str, workspace: str, workflow: str | None = None,
+                           requester: str | None = None) -> ChangeEngine:
         """A new change in ``workspace``. (No workspace is kept for a change across workspaces,
         planned by an agent in several places – not supported yet.)"""
         goal = goal.strip()
@@ -310,7 +323,7 @@ class Controller:
                     break
             ce = ChangeEngine(self.svc, self, cid)
             self.changes[cid] = ce
-            ce.start(goal, workspace, name)             # its first step syncs the workspace
+            ce.start(goal, workspace, name, requester)  # its first step syncs the workspace
             return ce
 
     def get(self, cid: str) -> ChangeEngine:

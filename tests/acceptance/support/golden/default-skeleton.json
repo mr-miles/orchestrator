@@ -27,6 +27,18 @@
    "controller:sync"
   ],
   [
+   "intent",
+   "grouping"
+  ],
+  [
+   "explore",
+   "agent:explorer"
+  ],
+  [
+   "H-0",
+   "human:signoff"
+  ],
+  [
    "requirements",
    "grouping"
   ],
@@ -138,6 +150,9 @@
  "start_ids": [
   "change",
   "workspace",
+  "intent",
+  "explore",
+  "H-0",
   "requirements",
   "intake",
   "H-1",

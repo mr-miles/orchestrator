@@ -91,6 +91,8 @@ class Hooks:
         self.endings: list[Status] = []
         self.discarded: list[Ticket] = []
         self.fail: Exception | None = None             # what discard raises
+        self.drafted: list[tuple] = []                 # (ticket, findings, source) per drafting
+        self.runner: Runner | None = None              # set once the runner exists
         self._escalated: defaultdict[str, asyncio.Event] = defaultdict(asyncio.Event)
 
     async def escalation(self, tid: str, timeout: float = 10) -> None:
@@ -123,6 +125,11 @@ class Hooks:
         if self.fail is not None:
             raise self.fail
 
+    async def drafting(self, ticket, findings, source):
+        """A drafting ticket (the intent): the user finalises it at once."""
+        self.drafted.append((ticket.id, findings, source))
+        await self.runner.finalise(ticket.id)
+
 
 class Change:
     """One change's runner over a fresh hub and state database."""
@@ -151,9 +158,11 @@ class Change:
                                                   base_branch="main", message=pr_text,
                                                   backoff=NOW)})
         self.base = await self.hub.resolve_base()
-        return Runner("c1", Tickets(tickets or SPEC.skeleton_at(None)), executors=executors,
-                      branches=branches, base=self.base, spec=SPEC, hooks=self.hooks,
-                      save=self.records.save)
+        r = Runner("c1", Tickets(tickets or SPEC.skeleton_at(None)), executors=executors,
+                   branches=branches, base=self.base, spec=SPEC, hooks=self.hooks,
+                   save=self.records.save)
+        self.hooks.runner = r
+        return r
 
 
 async def test_a_change_runs_from_its_skeleton_to_its_publication(tmp_path):

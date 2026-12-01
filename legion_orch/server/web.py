@@ -477,7 +477,7 @@ def build_app(ctl: Controller) -> Starlette:
         if workflow is not None and not isinstance(workflow, str):
             raise BadRequest("workflow must be a string")
         ce = await ctl.start_change(str(body.get("goal", "")), str(body.get("workspace") or ""),
-                                    workflow or None)
+                                    workflow or None, str(body.get("requester") or "") or None)
         return {"change": ce.cid}
 
     @api(write=True)
@@ -554,7 +554,8 @@ def build_app(ctl: Controller) -> Starlette:
         Route("/api/doc/diff", doc_diff),
         Route("/api/doc/raw", doc_raw),
         Route("/api/runs/{run_id}/log", run_log),
-        *drafting_routes(ctl.drafts, api, getattr(ctl, "interview", None)),
+        *drafting_routes(ctl.drafts, api, getattr(ctl, "interview", None),
+                         finalise=lambda cid, stage: ctl.get(cid).finalise_stage(stage)),
         # last: the UI's bundle and public files (anything else, by any method, is a 404)
         Route("/{path:path}", ui_file, methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]),
     ], lifespan=lifespan)

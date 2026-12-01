@@ -88,8 +88,10 @@ class Reports:
             raise WorkflowError(f"G-W4: write quota exhausted: this run has written {run.doc_bytes} "
                                 f"bytes; this write needs {size} more (limit {lim.max_doc_bytes_per_run})")
         if dry_run:
-            return self.c.docs.check(path, content, base_version=base_version)
-        v = self.c.docs.write(path, content, author=run.id, role=run.role, base_version=base_version)
+            return self.c.docs.check(path, content, base_version=base_version,
+                                     resolver=self.c.signed_resolver())
+        v = self.c.docs.write(path, content, author=run.id, role=run.role, base_version=base_version,
+                              resolver=self.c.signed_resolver())
         if v.version == base_version:            # identical to the latest: no new version
             if v.author != run.id and v.attestation not in run.confirmed_docs:
                 run.confirmed_docs.append(v.attestation)
