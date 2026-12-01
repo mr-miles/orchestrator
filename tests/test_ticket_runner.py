@@ -221,7 +221,8 @@ async def test_a_plan_that_breaks_the_tier_policy_fails_its_signoff(tmp_path):
     await r.settle()
     assert "T1 (agent:implementer) must have a agent:reviewer criterion" in attempts[1][0]
     assert ch.hooks.endings == [Status.PASSED]
-    assert r.t.t["design"].attempt == 2
+    assert r.t.t["design"].attempt == 1             # back to drafting, then a fresh count
+    assert ("design", "H-E1") in [(t, s) for t, _, s in ch.hooks.drafted]   # the reason
 
 
 async def test_a_conflict_at_merge_is_a_rework_onto_the_new_head(tmp_path):

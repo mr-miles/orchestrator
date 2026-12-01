@@ -344,13 +344,14 @@ def test_structured_schemas_need_a_resolver_in_the_store():
     assert REG.validate("intent", INTENT, resolver=MapResolver({})) == []
 
 
-def test_legion_assets_ship_the_intent_schemas():
-    """The intent stage's schemas are bound (M4.2); the stricter requirements, delta-spec and
-    spec schemas come with intake and the planner as drafting roles (M4.3)."""
-    assert {"intent", "feedback", "interview"} <= set(ASSETS.schemas)
+def test_legion_assets_ship_the_drafting_schemas():
+    """Every drafted document type is bound to its structured schema (M4.2, M4.3)."""
+    assert {"intent", "feedback", "interview", "spec"} <= set(ASSETS.schemas)
     assert ASSETS.bound("changes/c1/tickets/explore/intent.md") == "intent"
     assert ASSETS.bound("changes/c1/tickets/intake/feedback/1.md") == "feedback"
-    assert ASSETS.get("requirements").rules is None and "spec" not in ASSETS.schemas
+    assert ASSETS.bound("changes/c1/tickets/design/spec.md") == "spec"
+    for name in ("intent", "requirements", "delta-spec", "spec", "feedback"):
+        assert ASSETS.get(name).rules is not None, name
 
 
 def test_issues_api_reports_structured_issues():

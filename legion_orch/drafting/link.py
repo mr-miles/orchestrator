@@ -51,6 +51,8 @@ class DraftingLink:
             self.store.open_stage(change, stage, ticket.id)
         elif st["state"] != "drafting":
             self.store.set_stage(change, stage, state="drafting")
+        if stage == "spec":
+            self.sync_delta_specs(change)
         if not findings:
             return
         if source in FEEDBACK_SOURCE and self.feedback is not None:
@@ -64,6 +66,16 @@ class DraftingLink:
             reason = "; ".join(findings)[:500]
             self.store.set_stage(change, stage, note=f"Publishing didn't work: {reason}. "
                                                     "Your drafts are unchanged.")
+
+    def sync_delta_specs(self, change: str) -> dict | None:
+        """The spec stage's delta-spec drafts follow the signed requirements' live blocks."""
+        signed = self.store.signed(change)
+        text = signed.content("requirements") if signed is not None else None
+        rules = self.store.schemas.get("requirements").rules
+        if text is None or rules is None:
+            return None
+        live = [(b.id, b.title) for b in rules.parse(text).blocks]
+        return self.store.sync_delta_specs(change, live)
 
     def sync(self, change: str, tickets: Mapping[str, Any]) -> None:
         """Each opened stage's state follows its current ticket (06 § Stage states)."""

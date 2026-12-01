@@ -5,7 +5,7 @@ import asyncio
 import contextlib
 from dataclasses import dataclass, field
 
-from ....store import DocCheck, DocVersion
+from ....store import DocCheck, DocVersion, LayeredResolver, SignedResolver
 from ....util import now_iso
 from ... import attest, guards, report_data
 from ...assets import GitMode
@@ -24,6 +24,7 @@ from ...model import (
 )
 from ...results import ReportOutcome
 from ...roles import Report, handler_for
+from ...roles.explorer import attested
 from ...tickets import Ticket
 from ...tickets.executors import AgentEnd
 from ...view import RoleContext
@@ -68,6 +69,31 @@ class Reports:
         # run -> its checked report, from its acceptance until the agent's turn ends
         self._accepted: dict[str, Report | None] = {}
         self._report_locks: dict[str, asyncio.Lock] = {}     # serialise reports of one run
+        # run -> the documents it wrote: a publish run's own documents resolve against each
+        # other (a delta spec before the spec overview that requires it; drafting 04)
+        self._written: dict[str, dict[str, str]] = {}
+
+    def _resolver(self, run: Run):
+        """This run's own writes first (by name under its ticket's directory), then the
+        change's signed documents."""
+        signed = self.c.signed_resolver()
+        mine = self._written.get(run.id)
+        if signed is None or not mine:
+            return signed
+        pointers: dict = {}
+        for name, ref in mine.items():
+            head = name.split("/", 1)[0]
+            if "/" in name:
+                pointers.setdefault(head, []).append(ref)
+            else:
+                pointers[name] = ref
+        reg = self.c.assets.schemas
+
+        def schema_of(path: str):
+            s = reg.get(reg.bound(path))
+            return s.fmt, s.rules
+        own = SignedResolver(pointers, lambda p, v: self.c.docs.read(p, v).content, schema_of)
+        return LayeredResolver(own, signed)
 
     def docs_write(self, run: Run, path: str, content: str, base_version: int | None,
                    dry_run: bool = False) -> DocVersion | DocCheck:
@@ -89,9 +115,13 @@ class Reports:
                                 f"bytes; this write needs {size} more (limit {lim.max_doc_bytes_per_run})")
         if dry_run:
             return self.c.docs.check(path, content, base_version=base_version,
-                                     resolver=self.c.signed_resolver())
+                                     resolver=self._resolver(run))
         v = self.c.docs.write(path, content, author=run.id, role=run.role, base_version=base_version,
-                              resolver=self.c.signed_resolver())
+                              resolver=self._resolver(run))
+        prefix = self.c.p(f"tickets/{run.ticket}/")
+        if path.startswith(prefix):                  # by name: tickets/<t>/specs/REQ-1.md -> specs/REQ-1
+            name = path[len(prefix):].rsplit(".", 1)[0]
+            self._written.setdefault(run.id, {})[name] = v.attestation
         if v.version == base_version:            # identical to the latest: no new version
             if v.author != run.id and v.attestation not in run.confirmed_docs:
                 run.confirmed_docs.append(v.attestation)
@@ -325,4 +355,7 @@ class Reports:
 
         typed = report_data.parse(role.report_schema, data)     # schema-valid (G-R7)
         report = Report(run=run, ticket=ticket, parsed=parsed, data=typed, outputs=pinned, sha=sha)
-        return await handler_for(run.role).guards(self.roles, report), report
+        v = await handler_for(run.role).guards(self.roles, report)
+        if ticket.drafting and self.c.svc.drafting is not None:     # G-PR1: as finalised
+            v += self.c.svc.drafting.render_problems(self.c.cid, ticket, attested(self.roles, report))
+        return v, report

@@ -11,11 +11,9 @@ import pytest
 import yaml
 from engine_harness import (
     ENVIRONMENT,
-    ORACLE,
     ROOT,
     Flow,
     make_config,
-    plan_doc,
     scenario,
     signals,
 )
@@ -275,15 +273,13 @@ def test_schema_has_no_place_for_credentials_or_unsafe_env():
 async def test_the_planner_must_report_the_environment_spec(f: Flow):
     await to_plan(f)
     r = f.run("design")
-    spec_ = await f.write(r, "spec.md", "# Spec\n")
-    orc = await f.write(r, "oracle.json", ORACLE)
-    plan = await f.write(r, "tickets.json", plan_doc([{"id": "T1", "files_allowed": ["a"],
-                                                        "verification": ["true"]}], ("verify",)))
-    req = await f.write(r, "specs/REQ-1.md", "# REQ-1\n\n## Current behaviour\nx\n\n"
-                        "## Change\ny\n\n## Acceptance criteria\n- z\n")
-    out = await f.report(r, [spec_, orc, plan, req], outputs={
-        "spec": spec_, "oracle": orc, "tickets": plan, "specs": [req]})
-    assert not out.accepted and any("environment" in v for v in out.violations), out.violations
+    atts = await f.published("design", "spec")
+    out = await f.report(r, list(atts.values()), outputs={      # no "environment" named
+        "spec": atts["tickets/design/spec.md"], "oracle": atts["tickets/design/oracle.json"],
+        "tickets": atts["tickets/design/tickets.json"],
+        "specs": [atts["tickets/design/specs/REQ-1.md"]]})
+    assert not out.accepted and any("environment" in v and "G-PR1" not in v
+                                    for v in out.violations), out.violations
 
 
 @scenario()
@@ -300,7 +296,7 @@ async def test_an_h_e1_rejection_reworks_the_plan_and_critiques_it_again(f: Flow
     await f.critique("PASS")
     await f.signoff("H-E1", approve=False, reason="the verifier needs node for the lint step")
     design = f.ticket("design")
-    assert design.attempt == 2 and design.status == "working"
+    assert design.attempt == 1 and design.status == "working"     # back with the person: fresh
     assert any("node for the lint" in x for x in f.run("design").assignment["findings"])
     assert f.run("design").sandbox == first.sandbox            # its own sandbox, kept
     await f.plan(environment=spec(profiles={**ENVIRONMENT["profiles"],

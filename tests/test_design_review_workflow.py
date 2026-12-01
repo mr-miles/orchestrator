@@ -8,7 +8,7 @@ import json
 import subprocess
 
 import pytest
-from engine_harness import REPO, ROOT, Flow, signals
+from engine_harness import REPO, ROOT, Flow
 
 from legion_orch.workflow.assets import Assets
 
@@ -164,19 +164,14 @@ def test_selection_gates_the_plan_and_builds_serve_selected_findings(tmp_path):
             await f.explore(sections={"sources": "\n".join(f"- {s['id']}" for s in selected)})
             assert f.status("intake") == "working"
 
-            r = f.run("intake")
-            risk = await f.write(r, "risk.json", signals())
-            for reqs, cite in (("- REQ-1: fix the naming F-2\n", "F-2"),          # unselected
-                               ("- REQ-1: fix it\n", "no id"),                    # none cited
-                               ("- REQ-1: decouple F-1\n- REQ-2: rename F-2\n", "F-2")):
-                req = await f.write(r, "requirements.md", f"# Requirements\n\n{reqs}")
-                out = await f.report(r, [req, risk], outputs={"requirements": req, "risk": risk},
-                                     exit_agent=False)
-                assert not out.accepted and out.violations[0].startswith("G-DR4"), out.violations
-                assert cite in " ".join(out.violations) or cite == "no id"
-            req = await f.write(r, "requirements.md", "# Requirements\n\n- REQ-1: decouple F-1\n")
-            out = await f.report(r, [req, risk], outputs={"requirements": req, "risk": risk})
+            # requirements cite the intent (G-DR4 retired: the intent's Sources cover the
+            # selection – its completeness rule – checked at the intent's Finalise)
+            intent = f.ce.doc("tickets/explore/intent.md").content
+            assert "## Sources" in intent and "- F-1" in intent
+            out = await f.intake(reqs="- REQ-1: decouple F-1\n")
             assert out.accepted, out.violations
+            reqs = f.ce.doc("tickets/intake/requirements.md").content
+            assert "### From" in reqs and "- O-1" in reqs and "F-1" in reqs
             _no_plan_work(f)                              # H-1 not yet signed
             assert "H-1" in f.ce.signoffs_waiting()
 
@@ -189,14 +184,9 @@ def test_selection_gates_the_plan_and_builds_serve_selected_findings(tmp_path):
             await f.signoff("H-E1")                       # the signed plan adds its builds
             builds = [t for t in f.ce.st.tickets.values() if t.type == "agent:implementer"]
             assert [b.id for b in builds] == ["T1"]
-            reqs = f.ce.doc("tickets/intake/requirements.md").content
             sel = f.ce.json_doc(f.ticket("select").outputs["selection"].split("@")[0][5:])
-            selected = {s["id"] for s in sel["selected"]}
-            assert selected == {"F-1"}
-            for b in builds:
-                for q in b.work["requirements"]:
-                    block = reqs.split(f"- {q}:")[1].split("\n- REQ-")[0]
-                    assert {"F-1"} == {x for x in ("F-1", "F-2") if x in block}
+            assert {s["id"] for s in sel["selected"]} == {"F-1"}
+            assert all(q == "REQ-1" for b in builds for q in b.work["requirements"])
         finally:
             await f.stop()
     asyncio.run(go())

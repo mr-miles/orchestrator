@@ -1,4 +1,5 @@
-"""The design-review roles (REQ-6): assets, bindings and the handlers' guards (G-DR1..G-DR4)."""
+"""The design-review roles (REQ-6): assets, bindings and the handlers' guards (G-DR1..G-DR3;
+the fourth, requirements citing findings, is retired)."""
 from __future__ import annotations
 
 import asyncio
@@ -133,21 +134,9 @@ def _intake(pointers, reqs):
                                                  "risk": "file:d/risk.json@1"})
 
 
-def test_intake_selection_uncovered():
-    e, r = _intake({"selection": "file:d/sel.json@1"}, "- REQ-1: build something\n")
-    out = run(roles.REGISTRY["intake"].guards(e, r))
-    assert any(x.startswith("G-DR4") for x in out)
-
-
 def test_intake_without_selection_has_no_dr4():
     e, r = _intake({}, "- REQ-1: build something\n")
     out = run(roles.REGISTRY["intake"].guards(e, r))
     assert not any("G-DR4" in x for x in out)
 
 
-def test_intake_selection_not_json():
-    e, r = _intake({"selection": "file:d/bad.json@1"}, "- REQ-1: x F-1\n")
-    orig = e.docs.read
-    e.docs.read = lambda p, v: NS(content="nope") if "bad" in p else orig(p, v)
-    out = run(roles.REGISTRY["intake"].guards(e, r))
-    assert any("G-DR4: selection is not JSON" in x for x in out)

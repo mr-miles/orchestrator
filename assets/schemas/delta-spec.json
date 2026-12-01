@@ -1,3 +1,56 @@
-{"x-format": "markdown",
- "description": "Delta spec for one requirement (<plan>/specs/REQ-<n>.md).",
- "required_headings": ["Current behaviour", "Change", "Acceptance criteria"]}
+{
+  "x-format": "markdown",
+  "description": "Delta spec for one requirement (specs/REQ-n.md). Keeps Legion's three required headings. Acceptance criteria carry AC ids. References may only live in item_ref lists (04), so scenarios are cited in a separate 'Scenarios checked' list: each item is an intent scenario id followed by the AC ids that check it, e.g. '- S-1 — AC-1, AC-2' (item_ref note_ids).",
+  "title": {
+    "required": true
+  },
+  "sections": [
+    {
+      "key": "current",
+      "heading": "Current behaviour",
+      "required": true,
+      "format": "prose",
+      "guidance": "What the system does today, from the repository. Written by the agent; the user can comment.",
+      "author": "agent"
+    },
+    {
+      "key": "change",
+      "heading": "Change",
+      "required": true,
+      "format": "prose",
+      "guidance": "What will be different, in terms the user recognises."
+    },
+    {
+      "key": "contracts",
+      "heading": "Contracts",
+      "required": true,
+      "format": "technical",
+      "author": "agent",
+      "guidance": "API and type shapes this change creates or alters: signatures, field names, status codes, error shapes. Any notation that fits (a type, an OpenAPI fragment, a table); implementers and reviewers hold builds to it exactly."
+    },
+    {
+      "key": "acceptance",
+      "heading": "Acceptance criteria",
+      "required": true,
+      "format": "list",
+      "item_id": "AC",
+      "min_items": 1,
+      "max_items": 20,
+      "guidance": "Observable checks: 'Given …, when …, then …'."
+    },
+    {
+      "key": "scenarios_checked",
+      "heading": "Scenarios checked",
+      "required": false,
+      "format": "list",
+      "item_ref": {
+        "doc": "intent",
+        "sections": [
+          "scenarios"
+        ],
+        "note_ids": "acceptance"
+      },
+      "guidance": "Intent scenarios these criteria prove, each followed by the AC ids: '- S-1 — AC-1, AC-2'."
+    }
+  ]
+}

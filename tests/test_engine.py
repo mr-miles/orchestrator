@@ -66,14 +66,14 @@ async def test_dry_run_reports_check_everything_and_use_no_attempt(f: Flow):
         assert out.dry_run and not out.accepted and not out.would_accept
         assert out.violations and out.attempts_left == 1
     assert r.attempts == 0 and not r.violations and f.status("intake") == "working"
-    req = await f.write(r, "requirements.md", "# Requirements\n\n- REQ-1: hi\n")
-    risk = await f.write(r, "risk.json", signals())
+    atts = await f.published("intake", "requirements")
+    req, risk = atts["tickets/intake/requirements.md"], atts["tickets/intake/risk.json"]
     outputs = {"requirements": req, "risk": risk}
-    out = await f.ce.handle_report(r.id, "DONE", "s", [req, risk], None, None, None, True,
+    out = await f.ce.handle_report(r.id, "DONE", "s", list(atts.values()), None, None, None, True,
                                    outputs)
     assert out.would_accept and not out.violations and r.report is None
     assert f.status("intake") == "working"               # nothing applied
-    assert (await f.report(r, [req, risk], outputs=outputs)).accepted
+    assert (await f.report(r, list(atts.values()), outputs=outputs)).accepted
     assert f.status("intake") == "checking"
 
 
@@ -93,10 +93,12 @@ async def test_report_shape_and_limit_guards(f: Flow):
 @scenario(max_report_attempts=20)
 async def test_a_report_must_name_its_roles_outputs(f: Flow):
     r = f.run("intake")
-    req = await f.write(r, "requirements.md", "# Requirements\n\n- REQ-1: hi\n")
-    out = await f.report(r, [req], outputs={"requirements": req})
+    atts = await f.published("intake", "requirements")
+    req = atts["tickets/intake/requirements.md"]
+    out = await f.report(r, list(atts.values()), outputs={"requirements": req})
     assert not out.accepted and any("risk" in v for v in out.violations), out.violations
-    out = await f.report(r, [req], outputs={"requirements": req, "risk": req, "extra": req})
+    out = await f.report(r, list(atts.values()),
+                         outputs={"requirements": req, "risk": req, "extra": req})
     assert not out.accepted and any("extra" in v for v in out.violations), out.violations
 
 
@@ -205,7 +207,10 @@ async def test_a_rejected_sign_off_reworks_what_it_signs_with_the_reason(f: Flow
     first = f.ticket("intake").sandbox
     await f.signoff("H-1", approve=False, reason="also say goodbye")
     t = f.ticket("intake")
-    assert (t.status, t.attempt) == ("working", 2)
+    # back to the person with the reason as feedback, redrafted and finalised: a fresh count
+    assert (t.status, t.attempt) == ("working", 1)
+    [fb] = f.ctl.feedback.list(f.ce.cid, "requirements", status=None)
+    assert fb["source"] == "H-1" and fb["points"][0]["text"] == "also say goodbye"
     assert any("also say goodbye" in x for x in f.run("intake").assignment["findings"])
     assert f.run("intake").sandbox == first                  # its own sandbox and session
     await f.intake(reqs="- REQ-1: hello\n- REQ-2: goodbye\n")
@@ -226,13 +231,18 @@ async def test_an_invalid_plan_is_refused_at_its_report(f: Flow):
 
 
 @scenario()
-async def test_a_critique_rework_loop_then_its_attempts_wait_on_a_human(f: Flow):
+async def test_a_critique_rework_loop_goes_back_to_the_person_each_time(f: Flow):
+    """A drafting ticket's rework is the person's: no attempts are used up, and the same
+    findings twice don't escalate (drafting 03 § 2) – each round is feedback for the stage."""
     first = await to_critique(f)
     assert f.status("design") == "checking"                 # the plan is critiqued first
     await f.critique("REWORK")
     design = f.ticket("design")
-    assert (design.status, design.attempt) == ("working", 2)
+    # the critique's findings went back to the person as feedback; redrafted and finalised,
+    # the plan is published again: a fresh count, never an attempt used up
+    assert (design.status, design.attempt) == ("working", 1)
     assert any("spec too thin" in x for x in design.findings)
+    assert f.ctl.feedback.list(f.ce.cid, "spec", status=None)[0]["source"] == "critic"
     # the critic's judgement is in: its sandbox goes (each round's judge is a fresh one)
     assert first.sandbox in f.runner.deleted
     await f.plan()
@@ -240,10 +250,11 @@ async def test_a_critique_rework_loop_then_its_attempts_wait_on_a_human(f: Flow)
     assert second.sandbox != first.sandbox                   # a fresh judge
     assert first.sandbox in f.runner.deleted
     await f.critique("REWORK")                               # the same finding again
-    assert waiting(f, "design") == ("waiting", "repeated")
-    await f.human("design", "waive:critique", reason="the spec is fine as it is, for this change")
-    await f.settle()
-    assert f.status("critique") == "passed" and f.ticket("critique").waived
+    assert (f.ticket("design").status, f.ticket("design").attempt) == ("working", 1)
+    assert [x["source"] for x in f.ctl.feedback.list(f.ce.cid, "spec", status=None)] == [
+        "critic", "critic"]
+    await f.plan()
+    await f.critique("PASS")
     assert f.status("H-E1") == "working"                    # on to the next criterion
 
 
@@ -351,6 +362,7 @@ async def test_a_builds_context_is_its_inputs_and_its_own_picks(f: Flow):
     await f.plan()
     spec_v1 = f.ticket("design").outputs["spec"]
     await f.critique("REWORK")                          # the plan is rewritten: spec.md v2
+    f._redraft("spec", lambda d, c, a: f._set(d, c, a, "spec", "overview", "Greet, thoroughly."))
     await f.plan(tasks=[dict(TASKS[0], context=[spec_v1])])
     await f.critique("PASS")
     await f.signoff("H-E1")
@@ -743,6 +755,7 @@ async def test_a_rework_may_leave_a_required_document_unchanged(f: Flow):
     att = await f.write(second, "oracle.json", f.ce.doc(path).content)
     assert att == f.ce.latest_att(path) and f.ce.latest(path) == 1
     assert second.confirmed_docs == [att] and second.docs_written == written   # no quota used
+    f._redraft("spec", lambda d, c, a: f._set(d, c, a, "spec", "overview", "Greet, thoroughly."))
     out = await f.plan()                    # rewrites oracle.json and the tickets unchanged
     assert out.accepted, out.violations
     assert f.ce.latest("tickets/design/tickets.json") == 1
@@ -802,10 +815,10 @@ async def test_the_controllers_mcp_tools_load_up_front(f: Flow):
 # ====================================================================== the turn ends the run
 async def intake_reported(f: Flow):
     run = f.run("intake")
-    req = await f.write(run, "requirements.md", "# Requirements\n\n- REQ-1: hello\n")
-    risk = await f.write(run, "risk.json", signals())
-    out = await f.report(run, [req, risk], exit_agent=False,
-                         outputs={"requirements": req, "risk": risk})
+    atts = await f.published("intake", "requirements")
+    out = await f.report(run, list(atts.values()), exit_agent=False, outputs={
+        "requirements": atts["tickets/intake/requirements.md"],
+        "risk": atts["tickets/intake/risk.json"]})
     return run, out
 
 
@@ -971,7 +984,8 @@ async def test_a_rejected_plan_reworks_the_planner(f: Flow):
     await f.critique()
     await f.signoff("H-E1", approve=False, reason="split the greeting into two tasks")
     t = f.ticket("design")
-    assert t.attempt == 2 and "split the greeting into two tasks" in t.findings
+    assert t.attempt == 1 and "split the greeting into two tasks" in t.findings   # back, redrafted
+    assert f.ctl.feedback.list(f.ce.cid, "spec", status=None)[0]["source"] == "H-E1"
     assert f.ce.tickets.root.pointers.get("tickets") is None        # nothing was applied
 
 

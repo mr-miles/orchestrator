@@ -47,6 +47,7 @@ skeleton:
       subtasks:
         - id: intake
           type: "agent:intake"
+          drafting: true            # the requirements, drafted with the user
           goal: "the requirements and the risk assessment"
           inputs: [intent]
           criteria:                 # on the intake: a rejection reworks it
@@ -58,6 +59,7 @@ skeleton:
       subtasks:
         - id: design
           type: "agent:planner"
+          drafting: true            # the spec, drafted with the user
           goal: "the spec, the oracle, the environment and the tickets"
           inputs: [requirements, risk]
           criteria:
