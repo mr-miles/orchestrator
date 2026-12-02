@@ -1,0 +1,47 @@
+{
+ "name": "returns",
+ "mode": "draft_first",
+ "requester": "lena",
+ "goal": "Speed up how our warehouse handles customer returns",
+ "persona": {
+  "who": "Lena, returns supervisor at an online homewares shop (R&D and warehouse in one building). Not technical, writes long, detailed answers.",
+  "style": "Detailed and exact. Writes long answers with specifics, uses symbols like '&', '<', '%', quotes and slashes naturally (e.g. 'R&D', '<5%', \"\\\"as new\\\"\", 'A|B|C grades', 'C:\\\\Returns\\\\in'). Corrects anything wrong.",
+  "facts": [
+   "About 400 returns a week; each takes ~20 minutes to inspect & re-list.",
+   "Returns are graded A|B|C: A = \"as new\" (re-list), B = \"marked\" (outlet at 30% off), C = scrap.",
+   "Grading notes are typed into a shared spreadsheet at C:\\Returns\\in\\log.xlsx, which often gets locked by someone else.",
+   "Refunds wait until grading is done; customers wait 9 days on average and complain.",
+   "She wants refunds for grade A within 2 working days of the parcel arriving.",
+   "Damaged items over £200 need a photo *and* a second person's check.",
+   "The shop's returns code is a small Python tool the in-house developer wrote; it reads the shop's returns CSV.",
+   "Success: <5% of returns waiting more than 3 days; average refund time under 3 days."
+  ],
+  "unknowns": [
+   "how the photo should be stored",
+   "whether the courier's tracking can be used"
+  ]
+ },
+ "repo": {
+  "README.md": "# returns-desk\n\n`returns/queue.py` lists open returns from the shop's `returns.csv` export (order, sku, reason, received).\n",
+  "returns/__init__.py": "",
+  "returns/queue.py": "\"\"\"Open returns from the shop export.\"\"\"\nimport csv\n\n\ndef open_returns(path=\"returns.csv\"):\n    with open(path, newline=\"\") as f:\n        return [r for r in csv.DictReader(f) if not r.get(\"graded\")]\n"
+ },
+ "script": [
+  {
+   "stage": "intent",
+   "action": "edit_during_turn",
+   "turn": 2,
+   "doc": "intent",
+   "section": "why",
+   "delay_s": 10,
+   "hold_s": 20,
+   "content": "Customers wait 9 days on average for a refund because refunds only go out once an item is graded A|B|C, and grading notes go into one shared spreadsheet (C:\\Returns\\in\\log.xlsx) that's \"always locked\". We handle ~400 returns a week & each takes about 20 minutes."
+  },
+  {
+   "stage": "spec",
+   "action": "reject",
+   "signoff": "H-E1",
+   "reason": "The spec must say what happens to grade B items (outlet at 30% off), not only A & C."
+  }
+ ]
+}

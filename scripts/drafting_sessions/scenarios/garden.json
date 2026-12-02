@@ -1,0 +1,49 @@
+{
+ "name": "garden",
+ "mode": "explore",
+ "requester": "femi",
+ "goal": "Help our community garden get more people to turn up to volunteer days",
+ "persona": {
+  "who": "Femi, unpaid organiser of a community garden in a city park. Not technical; the garden has a simple website a friend set up.",
+  "style": "Friendly, unsure about a lot, says 'not sure' rather than guessing; gives short answers.",
+  "facts": [
+   "Volunteer days are every other Saturday, 10am to 1pm.",
+   "About 8 people come; the garden needs about 15 to keep on top of the beds.",
+   "Events are announced on the website's events page and a paper notice at the park gate.",
+   "People say they didn't know a day was on, or forgot.",
+   "A friend who is a developer looks after the website (a small script builds the events page from a list).",
+   "No money to spend.",
+   "Success: 15 people at most volunteer days by next summer."
+  ],
+  "unknowns": [
+   "whether people would give an email address",
+   "what times suit families",
+   "whether the council needs to be told"
+  ]
+ },
+ "repo": {
+  "README.md": "# garden-site\n\n`build.py` turns `events.yaml` into `site/events.html`.\n",
+  "events.yaml": "- date: 2026-12-12\n  title: Volunteer day\n  time: 10:00-13:00\n",
+  "build.py": "\"\"\"Build the events page from events.yaml.\"\"\"\nimport html\nfrom pathlib import Path\n\n\ndef parse(text):\n    events, cur = [], None\n    for line in text.splitlines():\n        if line.startswith(\"- \"):\n            cur = {}\n            events.append(cur)\n            line = line[2:]\n        key, _, value = line.strip().partition(\":\")\n        if cur is not None and key:\n            cur[key.strip()] = value.strip()\n    return events\n\n\ndef build():\n    events = parse(Path(\"events.yaml\").read_text())\n    items = \"\".join(f\"<li>{html.escape(e['date'])}: {html.escape(e['title'])}</li>\" for e in events)\n    Path(\"site\").mkdir(exist_ok=True)\n    Path(\"site/events.html\").write_text(f\"<ul>{items}</ul>\")\n\n\nif __name__ == \"__main__\":\n    build()\n"
+ },
+ "script": [
+  {
+   "stage": "intent",
+   "action": "comment",
+   "after_round": 1,
+   "doc": "intent",
+   "section": "why",
+   "text": "It's not that people don't care, they just forget."
+  },
+  {
+   "stage": "requirements",
+   "action": "edit_during_turn",
+   "turn": 2,
+   "doc": "requirements",
+   "section": "REQ-1.notes",
+   "delay_s": 10,
+   "hold_s": 15,
+   "content": "Femi: keep it free, we have no budget at all."
+  }
+ ]
+}

@@ -93,7 +93,9 @@ class Reports:
             s = reg.get(reg.bound(path))
             return s.fmt, s.rules
         own = SignedResolver(pointers, lambda p, v: self.c.docs.read(p, v).content, schema_of)
-        return LayeredResolver(own, signed)
+        layered = LayeredResolver(own, signed)
+        own.nested = layered     # a new delta spec cites the signed requirements and intent
+        return layered
 
     def docs_write(self, run: Run, path: str, content: str, base_version: int | None,
                    dry_run: bool = False) -> DocVersion | DocCheck:

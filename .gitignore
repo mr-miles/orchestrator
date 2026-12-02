@@ -6,3 +6,4 @@ dist/
 .coverage
 htmlcov/
 node_modules/
+.m7-runs/

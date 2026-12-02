@@ -1191,3 +1191,40 @@ def test_the_drafting_endpoint_allows_exactly_the_drafting_tools(tmp_path):
     assert drafting["path"] == DRAFTING_MCP_PATH
     calls = [r["allow"] for r in drafting["rules"] if r["allow"]["method"] == "tools/call"]
     assert calls == [{"method": "tools/call", "tool": {"any": list(DRAFTING_TOOLS)}}]
+
+
+def test_local_git_auth_uses_this_steps_token_in_a_reused_sandbox(tmp_path):
+    """LocalRunner: a reused sandbox's working copy holds an earlier run's token (they last 5
+    minutes). Each git step sends only its own, and refreshes the stored one (found in M7: a
+    publish run's checkout failed with the drafting turn's expired token sent first)."""
+    import subprocess
+
+    from legion_orch.sandbox.scripts import GIT_AUTH
+    work = tmp_path / "work"
+    subprocess.run(["git", "init", "-q", str(work)], check=True)
+    subprocess.run(["git", "-C", str(work), "config", "http.extraHeader",
+                    "Authorization: Bearer old"], check=True)
+    out = subprocess.run(
+        ["bash", "-c", GIT_AUTH + 'cd "$SB/work"; git_auth config --get-all http.extraHeader'],
+        env={"SB": str(tmp_path), "LEGION_ACCESS_TOKEN": "new", "PATH": "/usr/bin:/bin",
+             "HOME": str(tmp_path)}, capture_output=True, text=True, check=True).stdout
+    # the stored header (refreshed), then the reset and this step's header from the command line
+    assert out.splitlines() == ["Authorization: Bearer new", "", "Authorization: Bearer new"]
+
+
+def test_local_runner_tokens_last_as_long_as_a_run(tmp_path):
+    """The local runner's agent CLI reads its MCP bearer once, at start: a token that expired
+    mid-turn cut the agent off its tools (found in M7). Under OpenShell, the configured TTL."""
+    from legion_orch.config import load_config
+    from legion_orch.workflow.engine.base.auth import WorkloadAuth
+    root = Path(__file__).resolve().parent.parent
+
+    def auth(runner: str):
+        jwks = "" if runner == "local" else "identity: {jwks_uri: https://spire.invalid/keys}\n"
+        (tmp_path / "o.yaml").write_text(
+            f"project: t\nworkspaces: [{{name: app}}]\ndecision_owners: [a]\nstate_dir: s\n"
+            f"assets_dir: {root / 'assets'}\nlimits: {{run_timeout_s: 2400}}\n"
+            f"sandbox: {{runner: {runner}, templates_dir: {root / 'policies'}}}\n" + jwks)
+        return WorkloadAuth(load_config(tmp_path / "o.yaml"), runs=None, workspace_of=lambda c: None)
+    assert auth("local").identity.tokens.ttl_s == 2400
+    assert auth("openshell").identity.tokens.ttl_s == 300

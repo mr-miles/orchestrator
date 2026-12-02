@@ -67,8 +67,10 @@ class WorkloadAuth:
         verifier = SvidVerifier(issuer=dev.issuer if dev else ic.issuer, audience=ic.svid_audience,
                                 trust_prefix=ic.trust_prefix, jwks_uri=None if dev else ic.jwks_uri,
                                 static_jwks=dev.jwks() if dev else None, ca_file=ic.jwks_ca_file)
-        self.identity = IdentityService(verifier, AccessTokens(ic.token_audience, ic.access_ttl_s),
-                                        ic.scope, dev)
+        # The gateway emulation (local runner) can't refresh a bearer: the agent CLI expands it
+        # into its MCP config once, at start. Its tokens last as long as a run may.
+        ttl = max(ic.access_ttl_s, cfg.limits.run_timeout_s) if dev else ic.access_ttl_s
+        self.identity = IdentityService(verifier, AccessTokens(ic.token_audience, ttl), ic.scope, dev)
 
     # ---- verifier sandboxes
     def register_verifier(self, sandbox_ref: str, grant: VerifierGrant) -> None:
