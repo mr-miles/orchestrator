@@ -908,6 +908,11 @@ class SignedResolver:
         m = POINTER_RE.match(r) if isinstance(r, str) else None
         return (m["path"], int(m["version"])) if m else None
 
+    def content(self, doc: str) -> str | None:
+        """The signed version's text, or None."""
+        ref = self._ref(doc)
+        return self.read(*ref) if ref else None
+
     def document(self, doc: str) -> Resolved | None:
         if doc in self._cache:
             return self._cache[doc]

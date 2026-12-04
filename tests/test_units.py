@@ -290,8 +290,8 @@ def test_agents_cannot_write_other_changes_or_control(tmp_path):
     ce = Reports(ChangeCore(svc, StubHost(), "c1"), lifecycle=None, roles=None)  # writes need neither
     run = Run(id="r0001", ticket="design", role="planner", soul="s", attempt=1,
               write_scope=["changes/c1/tickets/design/"])
-    assert ce.docs_write(run, "tickets/design/spec.md", "x", None).path == \
-        "changes/c1/tickets/design/spec.md"
+    assert ce.docs_write(run, "tickets/design/notes.md", "x", None).path == \
+        "changes/c1/tickets/design/notes.md"
     run.write_scope = ["changes/c1/tickets/design/", "changes/c1/"]   # even a broad scope can't
     for bad in ("changes/c2/tickets/design/spec.md", "control/x.json",
                 "control/runs/r0001/assignment.json", "control/verifications/v1/record.json"):
@@ -325,7 +325,7 @@ def test_review_panels():
 def test_docstore_check_makes_every_write_check_and_writes_nothing():
     from legion_orch.store import SchemaViolation
     d = _store()
-    spec = "changes/c1/tickets/design/spec.md"
+    spec = "changes/c1/tickets/design/notes.md"
     c = d.check(spec, "one")
     assert (c.attestation, c.unchanged, c.schema) == (f"file:{spec}@1", False, "markdown")
     assert d.latest_version(spec) is None          # nothing written
@@ -335,9 +335,13 @@ def test_docstore_check_makes_every_write_check_and_writes_nothing():
     assert d.check(spec, "two", base_version=1).version == 2
     with pytest.raises(VersionConflict, match="G-W2"):
         d.check(spec, "two")                       # base missing
-    with pytest.raises(SchemaViolation, match="G-W3.*missing heading 'Change'"):
+    from legion_orch.store import MapResolver
+    with pytest.raises(SchemaViolation, match="G-W3.*Change hasn't been written"):
         d.check("changes/c1/tickets/design/specs/REQ-1.md",
-                "# x\n## Current behaviour\n## Acceptance criteria\n")
+                "# x\n\n## Current behaviour\n\nx\n\n## Acceptance criteria\n\n- **AC-1** y\n",
+                resolver=MapResolver({}))
+    with pytest.raises(SchemaViolation, match="checks references to other documents"):
+        d.check("changes/c1/tickets/design/specs/REQ-1.md", "# x\n")    # structured: needs them
     with pytest.raises(DocStoreError, match="invalid document path"):
         d.check("../x.md", "x")
     assert d.latest_version(spec) == 1
@@ -357,9 +361,11 @@ def test_store_enforces_bound_schemas():
                 base_version=1)
     with pytest.raises(SchemaViolation, match="bound to schema 'oracle', not 'json'"):
         d.write(path, _j.dumps(ORACLE), author="r1", role="planner", base_version=1, schema="json")
-    with pytest.raises(SchemaViolation, match="missing heading 'Change'"):
+    from legion_orch.store import MapResolver
+    with pytest.raises(SchemaViolation, match="Change hasn't been written"):
         d.write("changes/c1/tickets/design/specs/REQ-1.md",
-                "# x\n## Current behaviour\n## Acceptance criteria\n", author="r1", role="planner")
+                "# x\n\n## Current behaviour\n\nx\n\n## Acceptance criteria\n\n- **AC-1** y\n",
+                author="r1", role="planner", resolver=MapResolver({}))
     run = {"ticket": "T1", "role": "planner", "soul": "s", "attempt": 1,
            "created_at": "2026-11-23T00:00:00.000Z"}
     d.write("changes/c1/control/runs/r0001/assignment.json", _j.dumps(run), author="controller",
@@ -522,7 +528,8 @@ def test_generated_policies_and_provider_profiles(tmp_path):
     profs = provider_profiles(cfg, list(MCP_TOOLS))
     assert list(profs) == ["legion-mcp", "legion-a2a", "legion-git", "legion-git-push"]
     assert all(p["id"] == pid for pid, p in profs.items())
-    [mcp], [a2a], [git], [push] = (profs[p]["endpoints"] for p in profs)
+    [mcp, drafting], [a2a], [git], [push] = (profs[p]["endpoints"] for p in profs)
+    assert drafting["path"] == "/drafting/mcp"
     assert mcp["protocol"] == "mcp" and git["protocol"] == push["protocol"] == a2a["protocol"] == "rest"
     assert (a2a["host"], a2a["port"]) == ("host.openshell.internal", 8769)
     assert {(r["allow"]["method"], r["allow"]["path"]) for r in a2a["rules"]} == \
@@ -1034,7 +1041,7 @@ def test_gateway_inspects_mcp_requests_as_large_as_the_largest_document(tmp_path
     from legion_orch.server import MCP_TOOLS
     from legion_orch.store.docstore import MAX_DOC_BYTES
     cfg = _os_cfg(tmp_path)
-    [prof_ep] = provider_profiles(cfg, list(MCP_TOOLS))["legion-mcp"]["endpoints"]
+    prof_ep = provider_profiles(cfg, list(MCP_TOOLS))["legion-mcp"]["endpoints"][0]
     limit = cfg.server.mcp_max_body_bytes
     # a profile endpoint spells it json_rpc_max_body_bytes (its mcp block may not carry it)
     assert prof_ep["json_rpc_max_body_bytes"] == limit
@@ -1167,3 +1174,20 @@ def test_the_checkout_steps_clone_then_detach_or_branch(tmp_path):
     assert step("run-agent.sh")[-3:] == ["legion/c1/build-t1", base, "legion-implementer"]
 
 
+
+
+def test_the_drafting_endpoint_allows_exactly_the_drafting_tools(tmp_path):
+    """legion-mcp's second endpoint: /drafting/mcp on the same listener, its tools/call
+    allowlist the drafting server's tools (drafting 03 § 4)."""
+    from legion_orch.drafting.mcp import DRAFTING_TOOLS
+    from legion_orch.sandbox import provider_profiles
+    from legion_orch.server import MCP_TOOLS
+    from legion_orch.server.web import DRAFTING_MCP_PATH
+    cfg = _os_cfg(tmp_path)
+    legion, drafting = provider_profiles(cfg, list(MCP_TOOLS), list(DRAFTING_TOOLS))[
+        "legion-mcp"]["endpoints"]
+    assert (drafting["host"], drafting["port"], drafting["protocol"]) == (
+        legion["host"], legion["port"], "mcp")
+    assert drafting["path"] == DRAFTING_MCP_PATH
+    calls = [r["allow"] for r in drafting["rules"] if r["allow"]["method"] == "tools/call"]
+    assert calls == [{"method": "tools/call", "tool": {"any": list(DRAFTING_TOOLS)}}]

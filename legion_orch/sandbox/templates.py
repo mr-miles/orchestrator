@@ -46,6 +46,8 @@ VOCABULARY: dict[str, str] = {
     "MCP_VERSIONS": "MCP protocol revisions the gateway accepts",
     "MCP_MAX_BODY_BYTES": "largest MCP request the gateway inspects (server.mcp_max_body_bytes)",
     "MCP_TOOLS": "tool names the controller's MCP server registers (the tools/call allowlist)",
+    "DRAFTING_PATH": "the drafting tools' MCP endpoint path on the same listener (/drafting/mcp)",
+    "DRAFTING_TOOLS": "tool names the drafting MCP server registers (its tools/call allowlist)",
     "GIT_PUSH_DENY_RULES": "deny rules of the git profile: [] for legion-git-push, a POST "
                            "git-receive-pack deny for legion-git",
     "A2A_HOST": "A2A listener host as seen from sandboxes (server.public_host)",
@@ -113,7 +115,11 @@ def _host_port(url: str) -> tuple[str, int, str]:
             u.path or "/")
 
 
-def base_values(cfg: Config, *, mcp_tools: list[str] | None = None) -> dict[str, Any]:
+DRAFTING_PATH = "/drafting/mcp"        # (server/web.py DRAFTING_MCP_PATH)
+
+
+def base_values(cfg: Config, *, mcp_tools: list[str] | None = None,
+                drafting_tools: list[str] | None = None) -> dict[str, Any]:
     """Vocabulary values derived from configuration (no per-sandbox values)."""
     gh, gp, _ = _host_port(cfg.server.git_base_url)
     mh, mp, mpath = _host_port(cfg.server.mcp_url)
@@ -138,8 +144,11 @@ def base_values(cfg: Config, *, mcp_tools: list[str] | None = None) -> dict[str,
         "GIT_BINARIES": list(sc.git_binaries),
         "A2A_BINARIES": list(sc.a2a_binaries),
     }
+    v["DRAFTING_PATH"] = DRAFTING_PATH
     if mcp_tools is not None:
         v["MCP_TOOLS"] = list(mcp_tools)
+    if drafting_tools is not None:
+        v["DRAFTING_TOOLS"] = list(drafting_tools)
     return v
 
 

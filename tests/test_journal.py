@@ -90,9 +90,9 @@ async def test_the_journal_is_only_appended_to_and_a_save_appends_what_changed(f
     full = len(entries[0][1])
     assert len(entries) > 1 and all(len(d) < full for _, d in entries[1:])
     # runs are documents: an assignment (sandbox recorded) and an outcome per conclusion
-    run = f.ce.runs["r0001"]
+    run = f.runs("intake")[0]
     base = f"{f.ce.st.run_dir(run)}"
-    assert base == "control/runs/r0001" and run.ticket == "intake"
+    assert base == f"control/runs/{run.id}" and run.ticket == "intake"
     # (an outcome version per step of its conclusion: reported, its turn's end, accepted, …)
     assert f.ce.latest(f"{base}/assignment.json") <= 3 and f.ce.latest(f"{base}/outcome.json") <= 6
     assert not any(e[0].startswith("run:") for x in lines for e in x["entries"])

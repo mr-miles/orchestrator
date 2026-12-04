@@ -117,13 +117,16 @@ def test_g_dr3_evidence_mismatch():
     assert any("evidence" in x for x in g.selection_problems(sel, FINDINGS, REVIEW))
 
 
-def test_g_dr4():
-    assert g.requirements_problems("- REQ-1: fix it (F-1)\n", SELECTION) == []
-    assert g.requirements_problems("## REQ-1 x\nfixes F-1\n\n## REQ-2 y\nno ids\n", SELECTION)[0] \
-        .startswith("G-DR4")
-    assert any("F-2" in x for x in g.requirements_problems("- REQ-1: F-1 and F-2\n", SELECTION))
-    assert any("F-1" in x for x in g.requirements_problems("- REQ-1: nothing\n", SELECTION))
-    assert any("F-1" in x for x in g.requirements_problems("", SELECTION))
+def test_g_dr4_is_retired_for_the_intents_sources():
+    """Requirements cite only the intent; covering the selection is the intent's rule."""
+    assert not hasattr(g, "requirements_problems")
+    from legion_orch.store import MapResolver, Resolved
+    intent = REG.get("intent").rules
+    sel = MapResolver({"selection": Resolved(data=SELECTION)})
+    text = "# I\n\n## Summary\n\nx\n\n## Sources\n\n"
+    assert any(i.code == "coverage" and "F-1" in i.message
+               for i in intent.validate(text + "- F-1\n".replace("F-1", "F-9"), resolver=sel)
+               + intent.validate(text.replace("## Sources\n\n", ""), resolver=sel))
 
 
 def test_guards_tolerate_garbage():
@@ -131,4 +134,3 @@ def test_guards_tolerate_garbage():
         g.findings_problems(bad, set())
         g.review_problems(bad, bad)
         g.selection_problems(bad, bad, bad)
-        g.requirements_problems("REQ-1 F-1", bad)

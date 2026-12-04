@@ -7,7 +7,7 @@ import asyncio
 import time
 
 import pytest
-from engine_harness import REPO, Flow
+from engine_harness import Flow
 
 from legion_orch import telemetry
 from legion_orch.telemetry import NullTrace, Telemetry, trace_id_for
@@ -26,8 +26,7 @@ async def traced(tmp_path, exporter=None, goal="Say hello", *, batch=False) -> F
         f.ctl.svc.telemetry = Telemetry.for_exporter(exporter, batch=batch)
     await f.git.ensure()
     f.ctl.svc.tmp.mkdir(parents=True, exist_ok=True)
-    f.ce = await f.ctl.start_change(goal, REPO)
-    await f.settle()
+    await f.start_change(goal)
     return f
 
 
@@ -185,6 +184,8 @@ async def test_a_restart_resumes_the_trace_and_finishes(tmp_path, exp, flows):
     exp2 = InMemorySpanExporter()
     ctl = Controller(f.cfg, runner=f.runner, builder=f.builder,
                      telemetry=Telemetry.for_exporter(exp2))
+    f._auto_drafting(ctl)
+    ctl.drafting_turns.enabled = False
     f.ctls.append(ctl)
     ctl.load()
     await ctl.adopt_sandboxes()

@@ -186,6 +186,8 @@ async def test_a_workspace_that_cannot_sync_waits_and_a_retry_takes_it_up(tmp_pa
     await f.git.git("update-ref", "refs/heads/main", new)    # the operator resets the hub
     await f.human("workspace", "retry")
     assert f.status("workspace") == "passed" and f.ce.change.base_sha == new
-    assert await f.git.integration_head(f.ce.cid) == new and f.status("intake") == "working"
+    assert await f.git.integration_head(f.ce.cid) == new and f.status("explore") == "drafting"
+    await f.explore()                                        # the intent, then intake
+    assert f.status("intake") == "working"
     assert f.ce.json_doc("control/workspace.json")["base"] == new
     await f.ctl.stop()

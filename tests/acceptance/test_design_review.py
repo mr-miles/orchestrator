@@ -20,15 +20,17 @@ GOLDEN_SKILL = (SUPPORT / "golden" / "legion-workflow-default.md").read_text()
 GOLDEN = json.loads((SUPPORT / "golden" / "default-skeleton.json").read_text())
 
 DESIGN_REVIEW_IDS = ["inspect", "findings-review", "select", "H-S"]
-# the skills of the roles that existed before this change (AC-6: unchanged)
+# the skills of the roles that existed before this change (AC-6: unchanged – except that
+# intake and the planner later became drafting roles, with drafting-protocol and grilling)
 EXISTING_SKILLS = {
     "intake": [
         "harness-contract", "a2a-protocol", "a2a-cli", "docstore-protocol", "attestation-format",
-        "risk-signals", "blocked-protocol",
+        "risk-signals", "drafting-protocol", "grilling", "blocked-protocol",
     ],
     "planner": [
         "harness-contract", "a2a-protocol", "a2a-cli", "docstore-protocol", "attestation-format",
-        "plan-format", "sandbox-environment", "blocked-protocol", "language-preferences",
+        "plan-format", "sandbox-environment", "drafting-protocol", "grilling", "blocked-protocol",
+        "language-preferences",
     ],
     "critic": [
         "harness-contract", "a2a-protocol", "a2a-cli", "docstore-protocol", "attestation-format",
@@ -473,14 +475,19 @@ def test_AC_7_the_selection_guard_rejects_unknown_ids_duplicates_and_invalid_fin
         assert r["problems"] and r["problems"][0].startswith("G-DR3")
 
 
-def test_AC_7_the_requirements_guard_rejects_unselected_citations_and_uncovered_selections():
-    both = "- REQ-1: a (F-1)\n- REQ-2: b (F-2)\n"
-    none = "- REQ-1: something with no finding\n"
-    res = run([{"fn": "requirements_problems", "args": [t, SELECTION]} for t in (REQS, both, none)]
-              + [{"fn": "requirements_problems", "args": ["", SELECTION]}])
-    assert res[0]["problems"] == []
-    for r in res[1:]:
-        assert r["problems"] and r["problems"][0].startswith("G-DR4")
+def test_AC_7_the_selection_must_be_covered_by_the_intents_sources():
+    """G-DR4 (requirements citing findings) is retired: requirements cite only the intent, and
+    the intent's Sources must cite every selected finding (its completeness rule)."""
+    from legion_orch.store import MapResolver, Resolved, SchemaRegistry
+    intent = SchemaRegistry(ROOT / "assets" / "schemas").get("intent").rules
+    sel = MapResolver({"selection": Resolved(data=SELECTION)})
+    head = "# I\n\n## Summary\n\nx\n\n"
+    covered = intent.validate(head + "## Sources\n\n- F-1\n", resolver=sel)
+    uncovered = intent.validate(head, resolver=sel)
+    unselected = intent.validate(head + "## Sources\n\n- F-2\n", level="valid", resolver=sel)
+    assert not [i for i in covered if i.code in ("coverage", "ref_unresolved")]
+    assert any(i.code == "coverage" and "F-1" in i.message for i in uncovered)
+    assert [i.code for i in unselected] == ["ref_unresolved"]
 
 
 # ===================================================================================== AC-8
@@ -501,7 +508,7 @@ def test_AC_9_the_docs_mention_workflows_design_review_and_codebase_design():
             assert needle in text, (doc, needle)
 
 
-@pytest.mark.parametrize("gid", ["G-DR1", "G-DR2", "G-DR3", "G-DR4"])
+@pytest.mark.parametrize("gid", ["G-DR1", "G-DR2", "G-DR3"])
 def test_AC_9_workflow_md_documents_the_design_guards(gid):
     text = (ROOT / "WORKFLOW.md").read_text()
     assert re.search(r"\|\s*" + gid + r"\s*\|", text), gid

@@ -41,4 +41,23 @@ endpoints:
       - allow: { method: server/discover }
       - allow: { method: subscriptions/listen }      # 2026-07-28: server events (SEP-2575)
       - allow: { method: tools/call, tool: { any: ${MCP_TOOLS} } }
+  # The drafting tools, for drafting roles (docs/drafting-workspace 03 § 4): the same listener and
+  # protocol, another path, its own tool allowlist. The controller checks the role and ticket.
+  - host: ${MCP_HOST}
+    port: ${MCP_PORT}
+    path: ${DRAFTING_PATH}
+    protocol: mcp
+    enforcement: enforce
+    json_rpc_max_body_bytes: ${MCP_MAX_BODY_BYTES}
+    mcp:
+      versions: ${MCP_VERSIONS}
+    rules:
+      - allow: { method: initialize }
+      - allow: { method: notifications/initialized }
+      - allow: { method: notifications/cancelled }
+      - allow: { method: ping }
+      - allow: { method: tools/list }
+      - allow: { method: server/discover }
+      - allow: { method: subscriptions/listen }
+      - allow: { method: tools/call, tool: { any: ${DRAFTING_TOOLS} } }
 binaries: ${AGENT_BINARIES}

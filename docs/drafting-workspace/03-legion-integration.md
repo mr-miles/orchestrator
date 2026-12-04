@@ -235,8 +235,10 @@ The full mapping from Legion outcomes to stage states is in 06 § Stage states.
 
 A `BLOCKED` report from a drafting agent is only for real blockers outside the user's power
 (e.g. the repository is unreadable). Anything the user can decide is an Interview question
-(Q36, Q54). A refused `docs_write` during a publish is **not** a blocker: the agent reports
-`FAILED` with the refusal, and the stage goes back to drafting with the reason (06).
+(Q36, Q54). A refused `docs_write` during a publish is **not** a blocker. Legion's reports are only `DONE`
+or `BLOCKED`, so the agent posts the refusal with `progress()` and ends its turn without
+reporting: the run fails, and once its attempts are used up the stage goes back to drafting with
+the reason (06).
 
 ## 6. Reopen is a replan (B2, D1)
 

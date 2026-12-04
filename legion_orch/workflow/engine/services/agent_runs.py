@@ -13,9 +13,11 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit, urlunsplit
 
 from ....bus import AgentStarted, TurnEnded
 from ....config import agent_command
+from ....drafting.model import DRAFTING_ROLES
 from ....sandbox import (
     AGENT_PREFIX,
     agentlog,
@@ -132,6 +134,18 @@ inbox): nothing is to change – no files, no reports (the oracle alone may conf
 its is wrong, with `test_defect`). If you cannot answer, say so and why.
 """
 
+DRAFTING_PROMPT = """# A drafting turn
+
+You are the `{role}` agent of ticket `{node}` in change {change}, drafting the {stage} stage with
+the person who started it (mode: {mode}).
+
+Why you were woken: {reasons}
+
+Call `draft_overview()` on the `drafting` server first. Post everything the person should see
+through the drafting tools: your text output is never shown. End your turn when you have nothing
+more to do until the person responds. Don't report: drafting turns are not your ticket's work.
+{assignment}"""
+
 RESOLVER_PROMPT = """# A message for the resolver
 
 From `{sender}`:
@@ -224,11 +238,11 @@ class AgentRuns:
             {"LEGION_RESUME_SESSION": sid} if sid else {})
         d = write_payload(self.c.run_dir(f"{run.id}-turn{turn}") / "payload", env,
                           prompt=CONTINUE_PROMPT.format(task=run.id, message=message),
-                          soul=self.c.assets.soul_text(run.soul), mcp=self._mcp_json())
+                          soul=self.c.assets.soul_text(run.soul), mcp=self._mcp_json(run.role))
         await self.sandboxes.upload(run.sandbox, d)
         return await self.sandboxes.start_agent(run.sandbox, self.c.run_dir(run.id) / "agent.log")
 
-    def _mcp_json(self) -> str:
+    def _mcp_json(self, role: str | None = None) -> str:
         # No credential: the OpenShell gateway injects the bearer for the controller endpoint.
         # With the local runner the bearer is in the process env (gateway emulation) and Claude
         # Code expands ${LEGION_ACCESS_TOKEN} in the MCP config at start-up.
@@ -236,7 +250,11 @@ class AgentRuns:
         server = {"type": "http", "url": self.c.mcp_url, "alwaysLoad": True}
         if self.c.cfg.identity.dev_spire:
             server["headers"] = {"Authorization": "Bearer ${LEGION_ACCESS_TOKEN}"}
-        return json.dumps({"mcpServers": {"legion": server}}, indent=2)
+        servers = {"legion": server}
+        if role in DRAFTING_ROLES:        # the drafting tools, on the same listener (03 § 4)
+            u = urlsplit(self.c.mcp_url)
+            servers["drafting"] = server | {"url": urlunsplit(u._replace(path="/drafting/mcp"))}
+        return json.dumps({"mcpServers": servers}, indent=2)
 
     def _env(self, run: Run, *, tools: bool = True) -> dict[str, str]:
         env = {
@@ -310,6 +328,76 @@ class AgentRuns:
                          run.ticket if run.ticket in self.c.tickets.t else None, run.id)
             self.c.save()
         return result.message.strip()
+
+    # ------------------------------------------------------------------ drafting turns
+    async def drafting_turn(self, ticket_id: str, role: str, stage: str, mode: str,
+                            reasons: str) -> bool:
+        """One drafting turn of a ticket held in ``drafting`` (docs/drafting-workspace 03 § 4): a
+        consult variant – never an attempt, never a report – with the full built-in tools and
+        both MCP servers. The first turn starts the agent fresh in a new sandbox with its
+        assignment; later turns resume its session in place. Returns whether the turn ended
+        cleanly (an empty final message is normal: the person sees only what the tools post)."""
+        answerer = self.sandboxes.answerer
+        async with answerer.lock(ticket_id, role):
+            if answerer.live(ticket_id, role):
+                raise AgentBusy(f"{role}@{ticket_id} is running")
+            async with self.c.lock:
+                run, plan, in_place = self._drafting_run(ticket_id, role, stage, mode, reasons)
+                self.c.event("drafting", ("resuming the session in " if in_place else
+                                          "starting the agent in ") + f"{run.sandbox}: {reasons}",
+                             ticket_id, run.id)
+                self.c.save()
+            if in_place:
+                async with self.sandboxes.lock(run.sandbox):
+                    return await self._drafting_exec(run, plan, in_place=True)
+            return await self._drafting_exec(run, plan, in_place=False)
+
+    def _drafting_run(self, ticket_id: str, role: str, stage: str, mode: str,
+                      reasons: str) -> tuple[Run, SandboxPlan, bool]:
+        ticket, ch = self.c.tickets.t[ticket_id], self.c.change
+        plan = SandboxPlan(Checkout.BASE)
+        tw = self.c.round_of(ticket)
+        asg = self._assignment(ticket, role, tw, tw.base)
+        try:
+            rendered = self.c.assets.render_role(role, asg.variables, workflow=ch.workflow)
+        except AssetError as e:
+            raise WorkflowError(f"{role}@{ticket_id}: {e}") from None
+        kept = self.sandboxes.answerer.session_run(ticket_id, role)
+        in_place = kept is not None and kept.sandbox not in self.sandboxes.retiring
+        run = Run(id=self.c.host.next_run_id(), ticket=ticket.id, role=role,
+                  attempt=ticket.attempt, soul=self._soul(ticket, role),
+                  base_sha=tw.base or ch.base_sha, judged_sha=tw.base,
+                  prompt_pin=rendered.pin, assets_sha=self.c.assets.sha,
+                  assignment=asg.for_agent(), context_refs=asg.context, consult=True, drafting=True,
+                  sandbox=kept.sandbox if in_place else self.c.host.new_sandbox_name(AGENT_PREFIX),
+                  sandbox_ref=kept.sandbox_ref if in_place else None,
+                  **self._model(role, self._soul(ticket, role), kept if in_place else None))
+        self.c.runs[run.id] = run
+        prompt = DRAFTING_PROMPT.format(
+            role=role, node=ticket_id, change=ch.id, stage=stage, mode=mode, reasons=reasons,
+            assignment="" if in_place else "\nYour assignment:\n\n" + rendered.prompt)
+        self._payload(run, dataclasses.replace(rendered, prompt=prompt), plan, tools=True)
+        return run, plan, in_place
+
+    async def _drafting_exec(self, run: Run, plan: SandboxPlan, *, in_place: bool) -> bool:
+        fresh = not any(r.sandbox == run.sandbox and r.id != run.id for r in self.c.runs.values())
+        checkout = [] if in_place else await self.sandboxes.checkout(run, fresh)
+        work = Work(session=AgentSession(self.sandboxes, run, plan, fresh,
+                                         lambda stage, msg: self._stage(run, stage, msg),
+                                         held=in_place),
+                    commands=[*checkout,
+                              AgentTurn("the agent's turn", AGENT, True, runs=self, of=run)])
+        work.log = lambda cmd, r: self._log(run, cmd, r)
+        out = await work.execute()
+        async with self.c.lock:
+            if run.status in LIVE_RUN:          # never got to its turn
+                run.status, run.ended_at = R_FAILED, now_iso()
+            self.sandboxes.suspend_when_idle({run.sandbox})     # stopped, not deleted
+            ok = out.error is None and run.status != R_FAILED
+            self.c.event("drafting", "turn ended" if ok else f"turn failed: {out.error or run.exit_code}",
+                         run.ticket, run.id)
+            self.c.save()
+        return ok
 
     def _consult_run(self, ticket_id: str, role: str, sender: str, text: str,
                      task_id: str | None) -> tuple[Run, SandboxPlan, bool]:
@@ -577,7 +665,7 @@ class AgentRuns:
             run.resumed_from, run.resumed_session = found
             env["LEGION_RESUME_SESSION"] = run.resumed_session
         d = write_payload(self.c.run_dir(run.id) / "payload", env, prompt=prompt,
-                          soul=rendered.soul, mcp=self._mcp_json())
+                          soul=rendered.soul, mcp=self._mcp_json(run.role))
         write_skills(d / SKILLS_DIR, rendered.skills)
         for rel, text in handler_for(run.role).payload_files(self.roles,
                                                              self._ticket_of(run.ticket),

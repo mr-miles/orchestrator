@@ -83,7 +83,16 @@ class Ended:
     status: Status                         # passed | cancelled
 
 
-Effect = StartWork | StopWork | Merge | Escalate | Ended
+@dataclass(frozen=True)
+class Drafting:
+    """A drafting ticket is (back) with the user: the drafting workspace opens its stage.
+    ``findings``: why it came back (a failed criterion's, or a publish that kept failing)."""
+    ticket: str
+    findings: tuple[str, ...] = ()
+    source: str | None = None              # the failed criterion's id, or "publish"
+
+
+Effect = StartWork | StopWork | Merge | Escalate | Ended | Drafting
 
 
 class TicketError(ValueError):
@@ -152,6 +161,16 @@ class Tickets:
         if root.status != Status.PENDING:
             raise TicketError("the change has started")
         self._start(root)
+        return self._take()
+
+    def finalise(self, tid: str) -> list[Effect]:
+        """The user finalised a drafting ticket's stage: release its publish run (an attempt)."""
+        x = self.t.get(tid)
+        if x is None or x.status != Status.DRAFTING:
+            raise TicketError(f"{tid} isn't being drafted")
+        with self._transaction():
+            x.released = True
+            self._start(x)
         return self._take()
 
     def work_done(self, tid: str, sha: str | None = None,
@@ -446,6 +465,9 @@ class Tickets:
                 x.status, x.held = Status.PAUSED, "start"
             return
         if x.has_work:
+            if x.drafting and not x.released:       # with the user until Finalise (no run)
+                self._to_drafting(x, x.findings, None)
+                return
             if x.role == "criterion" and x.applies:  # a static backdrop while it is signed
                 self.pause(signing(x.id))
             x.attempt += 1
@@ -488,9 +510,20 @@ class Tickets:
             return
         self._pass(x)
 
+    def _to_drafting(self, x: Ticket, findings: list[str] | tuple[str, ...],
+                     source: str | None) -> None:
+        """Back to the user: no attempt is used, and the next Finalise starts a fresh count."""
+        x.status, x.released, x.attempt = Status.DRAFTING, False, 0
+        x.findings = list(findings)
+        self._effects.append(Drafting(x.id, tuple(findings), source))
+
     def _criterion_failed(self, x: Ticket, c: Ticket) -> None:
         if c.severity == Severity.ESCALATE or not x.has_work:      # R4: a grouping ticket escalates
             self._wait(x, Waiting.ESCALATED)
+        elif x.drafting:                                            # rework goes back to the user
+            findings = list(c.findings)                            # (the rerun clears them)
+            self._rerun_criteria(x)
+            self._to_drafting(x, findings, c.id)
         elif c.findings and c.findings == x.findings:              # R16: the same again
             self._wait(x, Waiting.REPEATED)
         else:
@@ -500,6 +533,10 @@ class Tickets:
         """Another round of the ticket's own work (an attempt), its criteria all rerun – or, at
         the limit, wait for a human."""
         if x.attempt >= x.limit:
+            if x.drafting:                          # publishing kept failing: back to the user
+                self._rerun_criteria(x)
+                self._to_drafting(x, findings, "publish")
+                return
             self._wait(x, Waiting.ATTEMPTS)
             return
         x.findings = list(findings)

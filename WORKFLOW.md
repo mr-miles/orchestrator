@@ -246,6 +246,7 @@ all use. Nothing here gates the workflow; it only says what is waiting.
 | `question` | an agent asked the humans (A2A `ask_human`), or a build asked for more files (`request_scope`, §5.6) | yes |
 | `change_ended` | the change is `READY` or `ABANDONED` | no (inbox) |
 | `retrospective` | a retrospective report is ready (each attempt is a new item) | no (inbox) |
+| `draft` | a stage being drafted needs the person (§5.0b): questions waiting, feedback sent back, ready to finalise; or the agent replied to a comment (inbox) | yes / no |
 
 **Needs you** lists the blocking items: they stay until the decision is made. The **inbox** holds
 the others: nothing waits for them, and the UI keeps which ones this browser has read.
@@ -363,8 +364,10 @@ passes (§4.5).
 
 ### 4.2 The skeleton, outputs and sign-offs
 
-Every change starts from its workflow's `skeleton` (the default's is shown at the top): `requirements`, `plan`,
-`delivery`, `evaluate` and `release`, with the bare minimum under them. The planner fills
+Every change starts from its workflow's `skeleton` (the default's is shown at the top): `intent`,
+`requirements`, `plan`, `delivery`, `evaluate` and `release`, with the bare minimum under them.
+`intent` is drafted with the person who started the change, in the drafting workspace (§5.0b),
+and signed by them at H-0. The planner fills
 `delivery` (its builds; `delivery`'s own criteria – the oracle's commands at its head, then the
 integration – are the skeleton's) and may add to `evaluate` and `release`; its output
 `tickets` is the **first replan** (§4.6), applied when H-E1 passes.
@@ -376,12 +379,15 @@ integration – are the skeleton's) and may add to `evaluate` and `release`; its
 `default` – and keeps it for its life (it is recorded on the change, and replans, tier policies,
 hooks and the `legion-workflow` skill all come from it). An unknown name is refused at start.
 
-`design-review` is the default's skeleton with a `review` stage inserted before `requirements`:
+`design-review` is the default's skeleton with a `review` stage inserted before `intent`:
 `inspect` (`design-reviewer`, criterion `findings-review` by the `findings-reviewer`), then
-`select` (`selector`, criterion H-S, a sign-off of `selection`). The `intake` then takes
-`selection` as an input and writes one requirement per selected finding (G-DR4); `plan`,
+`select` (`selector`, criterion H-S, a sign-off of `selection`). The intent cites the selected
+findings in its Sources (its completeness rule: every selected finding is cited). The `intake`
+then takes `selection` as an input and writes one requirement per selected finding, citing the
+intent's items; `plan`,
 `delivery`, `evaluate` and `release` follow as in the default, so only selected findings become
-builds. The stage's roles are §5.1a–§5.1c; the review's guards are G-DR1..G-DR4.
+builds. The stage's roles are §5.1a–§5.1c; the review's guards are G-DR1..G-DR3 (G-DR4,
+requirements citing findings, is retired: requirements cite only the intent).
 
 A **sign-off** (`human:signoff`) is a criterion of the work it checks. It names the outputs it
 signs (`signs: [spec, specs, oracle, environment, tickets]`), resolved against that work: its
@@ -398,6 +404,7 @@ violations the findings, so the planner reworks.
 | Sign-off | Criterion of | Signs | Applies |
 | --- | --- | --- | --- |
 | H-S | `select` (`design-review` only) | `selection` | – |
+| H-0 | `explore` (signed by the change's requester, `signer: requester`) | `intent` | – |
 | H-1 | `intake` | `requirements`, `risk` | `tier` |
 | H-E1 | `design` (after the critique) | `spec`, `specs`, `oracle`, `environment`, `tickets` | `tickets` |
 | H-2 | `oracle` (after preflight), R2+ | `tests` | – |
@@ -584,7 +591,57 @@ retried with backoff first): the decision owner fixes the hub or the source and 
 ticket, or abandons the change. Run again (a retry, a restart), a change that has its base keeps
 it.
 
+### 5.0b `explorer` – the intent (`intent` ▸ `explore`)
+
+The intent is drafted **with the person who started the change**, not by an unattended run
+(design: [`docs/drafting-workspace/`](docs/drafting-workspace/README.md)). Its ticket is a
+*drafting* ticket (`drafting: true` in the workflow): when it becomes ready it waits in status
+`drafting` – no run, no attempt – while the person and the explorer's drafting turns write the
+intent in the drafting workspace. **Finalise** there releases it: its one normal run, the
+**publish run**, is the attempt. The agent calls `publish_render` (drafting MCP server,
+`/drafting/mcp`), writes every rendered file with `docs_write` unchanged, and reports `DONE`
+with `outputs: {intent}`. A failed criterion (H-0 rejected) or a publish run that keeps failing
+sends the ticket back to `drafting` with the reason – never an attempt, never the `repeated`
+rule – and the reason reaches the workspace as feedback. The change's `requester` (the start
+request's `requester`) signs H-0; with none recorded, a decision owner does.
+
+**Drafting turns.** While a ticket is held in `drafting`, its agent works in *drafting turns*:
+a consult variant (`run.consult`, `run.drafting`) – never an attempt, never a report – with the
+full built-in tools and both MCP servers (`/mcp`, `/drafting/mcp`; the gateway's second
+`legion-mcp` endpoint allowlists the drafting tools). The first turn starts the agent fresh with
+its assignment; later ones resume its session in place. The drafting workspace decides when:
+answers (debounced 30 s, at most 2 minutes), leaving the Interview, "That's all for now", a
+comment, a mode switch, feedback, the stage opening. One turn at a time per stage; a failed one
+is retried once.
+
+**Reopen.** An accepted stage reopens (the person, or feedback from a later stage) as a
+**replan**: a new instance of its drafting ticket (`explore.2`, with a copy of its sign-off)
+before the change's next unfinished group; later stages wait (`frozen`). Signed again with a
+different version, the stale rules redo what consumed it (`agent:intake`, `agent:planner`:
+`redo`) on its existing drafts. Refused once a ticket of `delivery` has left `pending`.
+
+**Feedback.** Intake and the planner raise feedback on an earlier stage (`feedback_raise`); the
+critic's REWORK and a rejected sign-off's reason become feedback for their stage. Each is a
+`feedback` document in the store; the stage it concerns is relaunched, and it can't be finalised
+while a point is open.
+
+* **Guards:** G-PR1 – every file `publish_render` rendered is attested, each with exactly the
+  rendered content (the person signs what they finalised).
+* **Inputs/context:** the goal; the selection (`design-review`)  **Outputs:** `intent` (the
+  [`intent`](assets/schemas/intent.json) schema), plus `questions.md` and `supporting/`
+  ([`interview`](assets/schemas/interview.json) and markdown); feedback from later stages is
+  stored under `tickets/*/feedback/` ([`feedback`](assets/schemas/feedback.json))
+* **Prompt:** [`prompts/explorer.md`](assets/prompts/explorer.md) (the publish run)  **Soul:**
+  [`intent-interviewer`](assets/souls/intent-interviewer.md)  **Skills:**
+  [`drafting-protocol`](assets/skills/drafting-protocol.md), [`grilling`](assets/skills/grilling.md)
+
 ### 5.1 `intake` – the requirements (`requirements` ▸ `intake`)
+
+Like the explorer (§5.0b), intake is a drafting ticket: the requirements and the risk are drafted
+with the person; Finalise releases its publish run (G-PR1 applies), and an H-1 rejection returns
+it to them with the reason, never an attempt. Requirements are `REQ-n` blocks citing the intent's
+items ([`requirements`](assets/schemas/requirements.json): every intent outcome, scenario and
+in-scope item is cited or deferred).
 
 * **Soul:** `intake-analyst`  **Skills:** `harness-contract`, `docstore-protocol`, `attestation-format`, `risk-signals`, `blocked-protocol`
 * **Outputs:** `requirements` (`requirements.md`), `risk` (`risk.json`)
@@ -594,7 +651,6 @@ it.
 | G-I1 | `requirements` contains at least one requirement id `REQ-<n>`; ids are unique. |
 | G-I2 | `risk` has all 12 signals, each once, integer score 0–3, a rationale that is not blank (the shape is the [`risk`](assets/schemas/risk.json) schema's, enforced on write). |
 | G-I3 | If a `questions.md` is attested, every question is either answered in it or reported as `BLOCKED` (questions go to the human; nothing is guessed). |
-| G-DR4 | `design-review` only: every `REQ-<n>` block cites ≥1 finding id (`F-<n>`) that the `selection` selected, and every selected finding is cited by ≥1 requirement. |
 | H-1 | A decision owner signs `requirements` and `risk`; the pass fixes the tier (§3) and moves the pointers. A rejection reworks the intake with the reason. |
 
 ### 5.1a `design-reviewer` – the design findings (`review` ▸ `inspect`, `design-review` only)
@@ -632,9 +688,13 @@ Each finding is selected (with a reason) or dropped (with a reason). A decision 
 | ID | Rule |
 | --- | --- |
 | G-DR3 | Each finding is selected or dropped exactly once; a selected finding was reviewed `valid` and keeps the finding's evidence. |
-| H-S | A decision owner signs `selection`; the pass lets the intake start from it (§5.1, G-DR4). |
+| H-S | A decision owner signs `selection`; the pass lets the intake start from it (§5.1; the intent's Sources then cover it). |
 
 ### 5.2 `planner` – the design (`plan` ▸ `design`)
+
+A drafting ticket too (§5.0b): the spec is drafted with the person – a delta spec per live
+requirement is created for it, following the signed requirements – and published by its publish
+run; the critique's REWORK and an H-E1 rejection return it to them as feedback, never an attempt.
 
 * **Soul:** `architect-planner`  **Skills:** `harness-contract`, `docstore-protocol`, `attestation-format`, `plan-format`, `sandbox-environment`, `blocked-protocol`, `language-preferences`
 * **Inputs:** `requirements`, `risk`  **Outputs:** `spec` (`spec.md`), `specs` (a delta spec `specs/REQ-<n>.md` per requirement), `oracle` (`oracle.json`), `environment` (`environment.json`, §5.3a), `tickets` (`tickets.json`, the first replan: the builds under `delivery`, each with its criteria, then the integration; its decision about the skeleton's `scaffold` – its work, or cancelled –; additions to `evaluate` and `release`)
@@ -1343,6 +1403,7 @@ generated `legion-workflow` skill.
 
 | Role | Prompt |
 | --- | --- |
+| `explorer` | [`prompts/explorer.md`](assets/prompts/explorer.md) |
 | `intake` | [`prompts/intake.md`](assets/prompts/intake.md) |
 | `planner` | [`prompts/planner.md`](assets/prompts/planner.md) |
 | `critic` | [`prompts/critic.md`](assets/prompts/critic.md) |
@@ -1364,6 +1425,7 @@ generated `legion-workflow` skill.
 
 **Souls**
 
+* [`intent-interviewer`](assets/souls/intent-interviewer.md)
 * [`intake-analyst`](assets/souls/intake-analyst.md)
 * [`architect-planner`](assets/souls/architect-planner.md)
 * [`plan-critic`](assets/souls/plan-critic.md)
@@ -1396,8 +1458,12 @@ guards, because a per-file schema cannot express them.
 * [`environment`](assets/schemas/environment.json)
 * [`environment-build`](assets/schemas/environment-build.json)
 * [`evidence`](assets/schemas/evidence.json)
+* [`feedback`](assets/schemas/feedback.json) – feedback on a drafted stage (§5.0b)
 * [`findings`](assets/schemas/findings.json) – the design reviewer's findings (`design-review`)
 * [`findings-review`](assets/schemas/findings-review.json) – the findings reviewer's judgement
+* [`intent`](assets/schemas/intent.json) – the intent, a structured markdown rule file
+  (`sections`, item ids, references; checked valid and complete)
+* [`interview`](assets/schemas/interview.json) – a stage's interview questions and answers
 * [`json`](assets/schemas/json.json)
 * [`markdown`](assets/schemas/markdown.json)
 * [`oracle`](assets/schemas/oracle.json)
@@ -1412,6 +1478,8 @@ guards, because a per-file schema cannot express them.
 * [`run-assignment`](assets/schemas/run-assignment.json)
 * [`run-outcome`](assets/schemas/run-outcome.json)
 * [`selection`](assets/schemas/selection.json) – the selector's choice of findings
+* [`spec`](assets/schemas/spec.json) – the planner's overview (structured markdown; every live
+  requirement needs a finished delta spec)
 * [`text`](assets/schemas/text.json)
 * [`verification`](assets/schemas/verification.json)
 * [`work-implementer`](assets/schemas/work-implementer.json) – an implementer ticket's `work` (tickets)
@@ -1433,6 +1501,12 @@ guards, because a per-file schema cannot express them.
   * [`stack-python`](assets/skills/stack-python.md) – uv, ruff, pytest
   * [`stack-bun-typescript`](assets/skills/stack-bun-typescript.md) – React, TypeScript, Vite,
     bun, oxlint, Prettier, bun test with happy-dom
+* [`drafting-protocol`](assets/skills/drafting-protocol.md) – drafting with the person through the
+  drafting tools (§5.0b)
+* [`grilling`](assets/skills/grilling.md) – the interview method: the upstream
+  [mattpocock/skills](https://github.com/mattpocock/skills) skill, verbatim under its MIT licence
+  ([`third_party/grilling.LICENSE`](assets/third_party/grilling.LICENSE),
+  [`third_party/README.md`](assets/third_party/README.md)); its frontmatter is trimmed to `description`
 * [`codebase-design`](assets/skills/codebase-design.md) – the design reviewer's skill: how to review
   a codebase's technical design (shallow modules, leaky seams, tangled dependencies). Adapted from
   [mattpocock/skills](https://github.com/mattpocock/skills/tree/main/skills/engineering/codebase-design);

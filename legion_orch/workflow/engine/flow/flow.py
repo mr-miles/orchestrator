@@ -220,6 +220,16 @@ class TicketFlow:
     def problems(self, ticket: Ticket) -> list[str]:
         return self.c.assets.work_problems(ticket)
 
+    async def drafting(self, ticket: Ticket, findings: tuple[str, ...], source: str | None) -> None:
+        """A drafting ticket is with the user (03 § 2): its stage opens, or comes back."""
+        link = self.c.svc.drafting
+        async with self.c.lock:
+            if link is not None:
+                link.opened(self.c.cid, self.c.change.goal, ticket, findings, source)
+            self.c.event("drafting", "with the user in the drafting workspace"
+                         + (f" ({source})" if source else ""), ticket.id)
+            self.c.save()
+
     async def escalated(self, ticket: Ticket, reason: Waiting) -> None:
         async with self.c.lock:
             self.c.event("escalation", f"waiting on a human: {reason}", ticket.id)
@@ -479,9 +489,17 @@ class TicketFlow:
         attempts, findings and runs are cleared), ``replan`` (with its ``plan``:
         the ticket fails and the plan applies as soon as nothing is active; without one, the
         workflow waits paused for a change-level replan). Returns what happened."""
-        self._owner(approver)
         payload = dict(payload or {})
         c = self.c
+        x = c.tickets.t.get(ticket_id) if c.st.tickets else None
+        requester = c.change.requester if c.st.change else None
+        if action in ("approve", "reject") and x is not None and x.signer == "requester" \
+                and requester:
+            # H-0: the person who drafted it (Legion's trust model: a record, not a control)
+            if approver != requester:
+                raise WorkflowError(f"{ticket_id} is signed by the change's requester ({requester})")
+        else:
+            self._owner(approver)
         if action in ("approve", "reject"):
             async with c.lock:
                 self.signoffs.answer(ticket_id, action == "approve", approver,

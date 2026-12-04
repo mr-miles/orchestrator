@@ -31,7 +31,9 @@ def mcp_client(tmp_path: Path):
 
     def caller(req):
         return TOKENS.get(req.headers.get("authorization", "").removeprefix("Bearer "))
-    app = build_drafting_mcp(store, caller, interview=Interview(store)).streamable_http_app(
+    from legion_orch.drafting.feedback import Feedback
+    app = build_drafting_mcp(store, caller, interview=Interview(store),
+                             feedback=Feedback(store)).streamable_http_app(
         streamable_http_path="/drafting/mcp", stateless_http=True, json_response=True)
     return store, app
 

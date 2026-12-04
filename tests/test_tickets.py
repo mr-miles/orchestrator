@@ -599,3 +599,66 @@ def test_restart_gives_a_full_set_of_attempts_again():
     assert started(t.verdict("k", False, ["c"])) == ["w"]
     t.work_done("w", "a" * 40)
     assert t.verdict("k", False, ["d"]) == [Escalate("w", Waiting.ATTEMPTS)]
+
+
+# --------------------------------------------------------------------- drafting (the hold)
+def drafted() -> Tickets:
+    """The intent: a drafting ticket checked by a sign-off (docs/drafting-workspace 03 § 2)."""
+    from legion_orch.workflow.tickets import Drafting  # noqa: F401
+    return Tickets([
+        T("change", subtasks=[["explore"]]),
+        T("explore", "change", type="agent:explorer", drafting=True, criteria=["H-0"], limit=2),
+        crit("H-0", "explore", type="human:signoff", signs=["intent"]),
+    ])
+
+
+def test_a_drafting_ticket_waits_with_the_user_until_finalise():
+    from legion_orch.workflow.tickets import Drafting
+    t = drafted()
+    out = t.start()
+    assert started(out) == [] and [e for e in out if isinstance(e, Drafting)] == [
+        Drafting("explore", (), None)]
+    x = t.t["explore"]
+    assert (x.status, x.attempt, x.released) == (Status.DRAFTING, 0, False)
+    assert "explore" not in t.active()                 # a replan doesn't wait for it
+    with pytest.raises(TicketError):
+        t.finalise("change")
+    assert started(t.finalise("explore")) == ["explore"]
+    assert (x.status, x.attempt) == (Status.WORKING, 1)
+    with pytest.raises(TicketError):
+        t.finalise("explore")                          # not being drafted any more
+
+
+def test_a_rejection_goes_back_to_the_user_and_is_no_attempt():
+    from legion_orch.workflow.tickets import Drafting
+    t = drafted()
+    t.start()
+    for round_ in range(4):                            # more rounds than the limit (2)
+        t.finalise("explore")
+        t.work_done("explore", outputs={"intent": "file:i@1"})
+        assert started(t._take()) == ["H-0"] or t.t["H-0"].status == Status.WORKING
+        out = t.verdict("H-0", passed=False, findings=["too vague"])   # the same each time
+        assert [e for e in out if isinstance(e, Drafting)] == [
+            Drafting("explore", ("too vague",), "H-0")], round_
+        x = t.t["explore"]
+        assert (x.status, x.attempt, x.waiting) == (Status.DRAFTING, 0, None)   # no R16
+        assert t.t["H-0"].status == Status.PENDING
+    t.finalise("explore")
+    t.work_done("explore", outputs={"intent": "file:i@2"})
+    out = t.verdict("H-0", passed=True, signed={"intent": "file:i@2"})
+    assert t.t["explore"].status == Status.PASSED and t.root.pointers["intent"] == "file:i@2"
+    assert any(isinstance(e, Ended) for e in out)
+
+
+def test_a_publish_that_keeps_failing_goes_back_to_the_user():
+    from legion_orch.workflow.tickets import Drafting
+    t = drafted()
+    t.start()
+    t.finalise("explore")
+    assert started(t.work_failed("explore", ["no report"])) == ["explore"]   # attempt 2 of 2
+    out = t.work_failed("explore", ["no report"])
+    x = t.t["explore"]
+    assert (x.status, x.attempt) == (Status.DRAFTING, 0)
+    assert [e for e in out if isinstance(e, Drafting)] == [
+        Drafting("explore", ("no report",), "publish")]
+    assert started(t.finalise("explore")) == ["explore"] and x.attempt == 1   # a fresh count

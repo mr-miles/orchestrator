@@ -1,13 +1,20 @@
+explorer:                          # drafts the intent with the requester (docs/drafting-workspace)
+  soul: intent-interviewer
+  skills: [harness-contract, docstore-protocol, attestation-format, drafting-protocol, grilling, blocked-protocol]
+  outputs: [intent]
+  git: none
+  report_schema: report-none
+  repo: true
 intake:
   soul: intake-analyst
-  skills: [harness-contract, a2a-protocol, a2a-cli, docstore-protocol, attestation-format, risk-signals, blocked-protocol]
+  skills: [harness-contract, a2a-protocol, a2a-cli, docstore-protocol, attestation-format, risk-signals, drafting-protocol, grilling, blocked-protocol]
   outputs: [requirements, risk]
   git: none
   report_schema: report-none
   repo: true
 planner:
   soul: architect-planner
-  skills: [harness-contract, a2a-protocol, a2a-cli, docstore-protocol, attestation-format, plan-format, sandbox-environment, blocked-protocol, language-preferences]
+  skills: [harness-contract, a2a-protocol, a2a-cli, docstore-protocol, attestation-format, plan-format, sandbox-environment, drafting-protocol, grilling, blocked-protocol, language-preferences]
   outputs: [spec, oracle, tickets, environment, "specs*"]
   git: none
   report_schema: report-none

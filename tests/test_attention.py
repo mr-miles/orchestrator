@@ -11,7 +11,7 @@ import textwrap
 
 import httpx
 import pytest
-from engine_harness import REPO, Flow, scenario
+from engine_harness import Flow, scenario
 
 from legion_orch import cli
 from legion_orch.config import ATTENTION_KINDS, NotifyConfig, NotifySink, load_config
@@ -37,15 +37,15 @@ def _sent(out) -> list[dict]:
 
 
 async def _flow_with(tmp_path, *sinks: NotifySink, **notify) -> Flow:
-    """``Flow.create`` with notification sinks configured before the change starts."""
+    """``Flow.create`` with notification sinks configured once the change stands at intake
+    (its intent signed: H-0's notifications are not what these tests look at)."""
     f = Flow(tmp_path)
+    await f.git.ensure()
+    f.ctl.svc.tmp.mkdir(parents=True, exist_ok=True)
+    await f.start_change("Say hello")
     f.cfg.notify.sinks = list(sinks)
     for k, v in notify.items():
         setattr(f.cfg.notify, k, v)
-    await f.git.ensure()
-    f.ctl.svc.tmp.mkdir(parents=True, exist_ok=True)
-    f.ce = await f.ctl.start_change("Say hello", REPO)
-    await f.settle()
     return f
 
 
@@ -59,9 +59,11 @@ async def test_a_signoff_is_raised_once_and_resolved_with_its_wait(f: Flow):
     assert (item.kind, item.ticket, item.blocking) == ("gate", "H-1", True)
     assert item.since == f.ticket("H-1").since and item.since
     f.ce.save()                                   # saving again raises nothing new
-    assert [e["message"] for e in _events(f, "attention")] == [f"raised: {item.title}"]
+    msgs = [e["message"] for e in _events(f, "attention") if e["ticket"] == "H-1"]
+    assert msgs == [f"raised: {item.title}"]      # (the intent's and the drafts' come and go)
     await f.signoff("H-1")
-    resolved = [e["message"] for e in _events(f, "attention") if e["message"].startswith("resolved")]
+    resolved = [e["message"] for e in _events(f, "attention")
+                if e["message"].startswith("resolved") and e["ticket"] == "H-1"]
     assert len(resolved) == 1 and resolved[0].endswith(item.title) and " after " in resolved[0]
     assert not any(i.ticket == "H-1" for i in f.ce.attention_items)
 
@@ -217,7 +219,8 @@ async def test_a_restart_does_not_raise_or_notify_again(tmp_path):
         ce2.recover()                              # saves
     await asyncio.sleep(0.2)
     assert len(_sent(out)) == 1
-    assert len([e for e in ce2.timeline_events() if e["kind"] == "attention"]) == 1
+    assert len([e for e in ce2.timeline_events() if e["kind"] == "attention"
+                and e["ticket"] == "H-1"]) == 1
     ctl2.notifier.remind(ctl2.attention_items())   # seeded at start-up: not due yet
     await asyncio.sleep(0.2)
     assert len(_sent(out)) == 1
@@ -310,7 +313,7 @@ async def test_operator_api_lists_attention_and_digest(f: Flow):
         assert (await c.get("/api/digest")).status_code == 400
         d = (await c.get("/api/digest", params={"since": "2000-01-01T00:00:00.000Z"})).json()
         [ch] = d["changes"]
-        assert ch["id"] == f.ce.cid and ch["counts"]["runs started"] == 1
+        assert ch["id"] == f.ce.cid and ch["counts"]["runs started"] == 2  # explore, intake
         assert [i["ticket"] for i in d["needs_you"]] == ["H-1"]
         d = (await c.get("/api/digest", params={"since": "2999-01-01T00:00:00.000Z"})).json()
         assert d["changes"] == [] and len(d["needs_you"]) == 1      # waiting items always shown

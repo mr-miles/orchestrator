@@ -6,10 +6,16 @@ Signed-off inputs (read all of them first): {{context_refs}}
 
 Repository at `{{workdir}}`, commit `{{base_sha}}`.
 
-Write, in `tickets/{{ticket_id}}/`, following the plan format skill and the workflow skill
-(`legion-workflow`: the skeleton your tickets go into and what tier {{tier}} requires):
+You draft the spec with the person who started the change, in the drafting workspace (load the
+`drafting-protocol` and `grilling` skills). The documents, following the plan format skill and
+the workflow skill (`legion-workflow`: the skeleton your tickets go into and what tier {{tier}}
+requires):
 
-* `spec.md` – the overview, and one delta spec `specs/<REQ-id>.md` per accepted requirement;
+* `spec` – the overview (Overview, Contracts, File placement, Data and control flow,
+  Compatibility, Failure modes), and one delta spec `specs/<REQ-id>` per live requirement
+  (created for you): Current behaviour, Change, Contracts, Acceptance criteria and the intent
+  scenarios they check. The requirements are read-only to you: a missing or wrong one is
+  `feedback_raise` on the requirements;
 * `oracle.json` – the acceptance tests, commands, criteria (and at R2+ verification surfaces);
 * `environment.json` – the sandboxes (sandbox environment skill);
 * `tickets.json` – your plan as tickets: the builds `into: builds` (inside `delivery`), each with the criteria the
@@ -22,11 +28,18 @@ tests (check compiler/type-checker includes that pull in other builds' or protec
 per-file coverage thresholds that apply to files the build may not touch). Never leave an
 instruction like "adjust until it passes".
 
-Report `DONE` with `outputs: {"spec", "specs": [...], "oracle", "environment", "tickets"}`,
-attesting every one of these documents and the `git:` files your design depends on. On a later
-attempt every output you name must have been written by this run (G-R4): `docs_write` each
-again – unchanged is fine, it creates no version – with `base_version`. Check with
-`report(..., dry_run=true)` before reporting: it runs every plan guard and the tier policy.
+`oracle`, `environment` and `tickets` are JSON documents of one section each; the person
+comments on them, you change them.
+
+## This run: publishing
+
+The person has pressed **Finalise**: the stage is frozen, and this run publishes it.
+`publish_render(stage="spec")` on the `drafting` server, `docs_write` each returned file exactly
+as given (`base_version`: the latest version, if the path exists), then report `DONE` with
+`outputs: {"spec", "specs": [...], "oracle", "environment", "tickets"}`, attesting every file you
+wrote and the `git:` files your design depends on. Check with `report(..., dry_run=true)` first:
+it runs every plan guard and the tier policy. If `docs_write` refuses a file, don't edit it and
+don't report: say what was refused with `progress()` and end your turn.
 
 Sandbox environment: {{environment}}
 

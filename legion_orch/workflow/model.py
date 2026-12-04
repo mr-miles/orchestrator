@@ -301,6 +301,7 @@ class Run(Record):
     # an A2A turn of the role's agent before its work started (it answered a message): not one
     # of the node's runs, it never reports; the role's run continues its sandbox and session
     consult: bool = False
+    drafting: bool = False                # (a consult) a drafting turn: full tools, both MCP servers
     verification_requests: int = 0        # verifications it asked for (MCP), against its limit
     # its A2A task (the orchestrator's, id = the run id): the rendered assignment is its first
     # message (the prompt pin covers it), the orchestrator's asks-again follow it, the agent's
@@ -411,6 +412,7 @@ class Change(Record):
     goal: str
     workspace: str                  # the configured workspace (repository) it is made in
     workflow: str = "default"       # the workflow it runs under, set at creation
+    requester: str | None = None    # who started it (the approver name the UI sends): signs H-0
     created_at: str = Field(default_factory=now_iso)
     status: ChangeStatus = ChangeStatus.ACTIVE
     base_sha: str | None = None

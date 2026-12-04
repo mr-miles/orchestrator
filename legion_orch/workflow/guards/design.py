@@ -1,16 +1,13 @@
-"""Design-review documents checked against each other (G-DR1..G-DR4).
+"""Design-review documents checked against each other (G-DR1..G-DR3).
 
 The documents have already passed their JSON Schemas at write time (shape), so these functions
-check only what a schema cannot: ids and evidence across findings, review, selection and the
-requirements text. They are pure, tolerate missing or mistyped keys (read as empty) and never
-raise; each problem string starts with its guard id and ``[]`` means consistent.
+check only what a schema cannot: ids and evidence across findings, review and selection.
+(The fourth guard, requirements citing findings, is retired: the intent's Sources cover the
+selection – its completeness rule – and requirements cite only the intent.) They are pure,
+tolerate missing or mistyped keys (read as empty) and never raise; each problem string starts
+with its guard id and ``[]`` means consistent.
 """
 from __future__ import annotations
-
-import re
-
-_BLOCK = re.compile(r"^\s*(?:[-*]|#+)?\s*\**REQ-[0-9]+\b")
-_FID = re.compile(r"\bF-[0-9]+\b")
 
 
 def _items(doc: object, key: str) -> list[dict]:
@@ -73,25 +70,4 @@ def selection_problems(selection: dict, findings: dict, review: dict) -> list[st
                      f"({verdicts.get(i, 'unreviewed')})")
         if _evidence(item) != _evidence(by_id[i]):
             v.append(f"G-DR3: selected finding {i} evidence differs from the finding's")
-    return v
-
-
-def requirements_problems(requirements: str, selection: dict) -> list[str]:
-    """G-DR4: every REQ block cites a selected finding id, and every selected id is cited."""
-    selected = set(_ids(_items(selection, "selected")))
-    blocks: list[list[str]] = []
-    for line in (requirements if isinstance(requirements, str) else "").splitlines():
-        if _BLOCK.match(line):
-            blocks.append([])
-        if blocks:
-            blocks[-1].append(line)
-    v, cited = [], set()
-    for lines in blocks:
-        name = re.search(r"REQ-[0-9]+", lines[0]).group(0)
-        ids = set(_FID.findall("\n".join(lines)))
-        cited |= ids
-        if not ids:
-            v.append(f"G-DR4: {name} cites no finding id")
-        v += [f"G-DR4: {name} cites {i}, which is not selected" for i in sorted(ids - selected)]
-    v += [f"G-DR4: selected finding {i} is cited by no requirement" for i in sorted(selected - cited)]
     return v

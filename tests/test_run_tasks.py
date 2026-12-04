@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 
 import httpx
-from engine_harness import Flow, scenario, signals
+from engine_harness import Flow, scenario
 from test_a2a import V, client, rpc, send, task_when, to_critique, token
 
 from legion_orch.identity import WorkloadBinding
@@ -16,10 +16,10 @@ from legion_orch.workflow.model import R_FAILED, R_REPORTED
 
 
 async def intake_report(f: Flow, run, **kw):
-    req = await f.write(run, "requirements.md", "# Requirements\n\n- REQ-1: hello\n")
-    risk = await f.write(run, "risk.json", signals())
+    atts = await f.published(run.ticket, "requirements")
+    req, risk = atts[f"tickets/{run.ticket}/requirements.md"], atts[f"tickets/{run.ticket}/risk.json"]
     outputs = {} if kw.get("status") == "BLOCKED" else {"requirements": req, "risk": risk}
-    return await f.report(run, [req, risk], exit_agent=False, outputs=outputs, **kw)
+    return await f.report(run, list(atts.values()), exit_agent=False, outputs=outputs, **kw)
 
 
 @scenario()

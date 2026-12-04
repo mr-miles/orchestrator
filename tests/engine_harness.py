@@ -14,7 +14,6 @@ import functools
 import inspect
 import json
 import os
-import re
 import subprocess
 import textwrap
 from pathlib import Path
@@ -175,6 +174,19 @@ class FakeRunner(Runner):
                              if all(sb.labels.get(k) == v for k, v in (selector or {}).items())),
                        complete=self.list_complete)
 
+    def forget(self, sandboxes: set[str] | None = None) -> None:
+        """Clear the record of what was done (not the gateway's sandboxes): what a test sees
+        starts here. ``sandboxes``: only what concerns these."""
+        for name in ("created", "uploads", "deleted", "started", "stopped", "restarted",
+                     "run_envs", "mcp_configs", "execs", "reflected"):
+            xs = getattr(self, name)
+            if sandboxes is None:
+                xs.clear()
+            elif name in ("created", "uploads", "deleted", "started", "stopped", "restarted"):
+                xs[:] = [x for x in xs if not any(sb in x for sb in sandboxes)]
+            elif name in ("execs", "reflected"):
+                xs[:] = [x for x in xs if x[0] not in sandboxes]
+
 
 class FakeBuilder(EnvironmentBuilder):
     """Records the images provisioning asks for; ``fail`` makes the
@@ -310,6 +322,9 @@ class Flow:
         self.runner = FakeRunner()
         self.builder = FakeBuilder()
         self.ctl = Controller(self.cfg, runner=self.runner, builder=self.builder)
+        self.auto_draft = True       # requirements and spec drafted and finalised as they open
+        self._auto_drafting(self.ctl)
+        self.ctl.drafting_turns.enabled = False    # tests play the agents' drafting themselves
         self.ctls = [self.ctl]         # every controller started (restarts too): stopped at the end
         self.ce: ChangeEngine = None   # type: ignore[assignment]
 
@@ -320,13 +335,29 @@ class Flow:
 
     @classmethod
     async def create(cls, tmp_path: Path, goal: str = "Say hello", *, blank_repo: bool = False,
-                     **limits) -> Flow:
+                     intent: bool = True, requester: str | None = None, **limits) -> Flow:
+        """A started change. ``intent``: its intent drafted, published and signed (H-0), so
+        the flow stands at intake, as every workflow's work starts there."""
         f = cls(tmp_path, blank_repo=blank_repo, **limits)
         await f.git.ensure()
         f.ctl.svc.tmp.mkdir(parents=True, exist_ok=True)
-        f.ce = await f.ctl.start_change(goal, REPO)
-        await f.settle()
+        await f.start_change(goal, requester=requester, intent=intent)
         return f
+
+    async def start_change(self, goal: str = "Say hello", workspace: str = REPO, *,
+                           workflow: str | None = None, requester: str | None = None,
+                           intent: bool = True) -> ChangeEngine:
+        """Start a change (it becomes ``self.ce`` unless one is set already: a second change
+        in the same test); ``intent``: through its intent stage to intake."""
+        ce = await self.ctl.start_change(goal, workspace, workflow, requester=requester)
+        mine, self.ce = self.ce, ce
+        try:
+            await self.settle()
+            if intent and "explore" in ce.st.tickets:
+                await self.explore(forget=mine is None)
+        finally:
+            self.ce = mine or ce
+        return ce
 
     # ------------------------------------------------------------------ driving
     async def restart(self, *, recover: bool = False) -> tuple[Controller, ChangeEngine]:
@@ -334,6 +365,8 @@ class Flow:
         gateway's sandboxes, as :meth:`Controller.start` loads them (without its loops);
         ``recover``: and what start() does next (live runs ended, tickets taken up again)."""
         ctl = Controller(self.cfg, runner=self.runner, builder=self.builder)
+        self._auto_drafting(ctl)
+        ctl.drafting_turns.enabled = False
         self.ctls.append(ctl)
         ctl.load()
         await ctl.adopt_sandboxes()
@@ -444,6 +477,174 @@ class Flow:
         await self.settle()
         return res
 
+    # ------------------------------------------------------------------ drafted stages
+    REQS = "- REQ-1: greet.txt says hello\n"
+
+    def _auto_drafting(self, ctl: Controller) -> None:
+        """When the requirements or spec stage opens (or comes back from a rejection), draft it
+        and finalise, as the person and the drafting agent would: the publish run then starts
+        by itself, as intake's and the planner's runs did before drafting."""
+        link = ctl.svc.drafting
+        opened = link.opened
+
+        def hooked(change, goal, ticket, findings=(), source=None):
+            opened(change, goal, ticket, findings, source)
+            stage = link.stage_of(ticket)
+            if self.auto_draft and stage in ("requirements", "spec"):
+                ctl.spawn(self._draft_and_finalise(ctl, change, stage))
+        link.opened = hooked
+
+    async def _draft_and_finalise(self, ctl: Controller, change: str, stage: str) -> None:
+        from legion_orch.drafting import Actor
+        ce = ctl.changes[change]
+        d, iv, fb = ctl.drafts, ctl.interview, ctl.feedback
+        st = d._stage(change, stage)
+        role = {"requirements": "intake", "spec": "planner"}[stage]
+        agent = Actor.agent(role, st["ticket_id"])
+        if stage == "requirements":
+            self._draft_requirements(d, change, agent, self.REQS, signals())
+        else:
+            self._draft_spec(d, change, agent, ce)
+        for f in fb.list(change, stage):                 # the reasons it came back, dealt with
+            fb.addressed(agent, change, f["path"], [p["id"] for p in f["points"]], "Revised.")
+        if "playback_missing" in [i["code"] for i in d.stage_check(change, stage)["issues"]]:
+            [q] = iv.ask(agent, change, [{"title": f"Is this the {stage}?", "body": "…",
+                                          "kind": "confirm",
+                                          "raised_by": {"kind": role, "ref": "playback"}}])["ids"]
+            iv.answer(Actor.user("miles"), change, q, {"value": "yes"},
+                      iv.questions(change)[q]["hash"])
+        await ce.finalise_stage(stage)
+
+    @staticmethod
+    def _set(d, change, agent, doc, key, content) -> None:
+        cur = d.read(change, doc, [key])["sections"][0]
+        if cur["content"] != content:
+            d.section_set(agent, change, doc, key, content, cur["hash"] or None)
+
+    @staticmethod
+    def _fill(d, change, agent, doc, key, content) -> None:
+        """Write a section only if it is empty (a redraft keeps what was written)."""
+        if not d.read(change, doc, [key])["sections"][0]["content"]:
+            d.section_set(agent, change, doc, key, content, None)
+
+    def _draft_requirements(self, d, change, agent, reqs: str, risk: dict) -> None:
+        """Requirements from ``- REQ-n: text`` lines (each citing the whole intent), and risk."""
+        items = [ln.split(":", 1)[1].strip() for ln in reqs.splitlines() if ln.strip()]
+        blocks = d._doc(change, "requirements")["blocks"]
+        intent = d.resolver(change).document("intent")
+        cite = "\n".join(f"- {i}" for i in intent.ids(["outcomes", "scenarios", "in_scope"]))
+        for i, text in enumerate(items):                  # in place: ids are never reused
+            if i < len(blocks):
+                bid = blocks[i]["id"]
+                if blocks[i]["title"] != text:
+                    d.block_retitle(agent, change, "requirements", bid, text)
+                self._set(d, change, agent, "requirements", f"{bid}.statement", text)
+            else:
+                d.block_add(agent, change, "requirements", text,
+                            {"statement": text, "from": cite, "priority": "Must"})
+        for b in blocks[len(items):]:
+            d.block_retire(agent, change, "requirements", b["id"], "redrafted")
+        self._set(d, change, agent, "risk", "content", json.dumps(risk))
+
+    def _draft_spec(self, d, change, agent, ce, *, tasks=None, oracle=None, environment=None,
+                    criteria=None, doc=None, scaffold=None) -> None:
+        """The spec overview, a delta spec per requirement, and the planner's JSON documents."""
+        for key, content in {
+                "overview": "Greet the user.", "file_placement": "- src/greet.txt",
+                "flow": "The program prints the greeting.",
+                "compatibility": "Nothing existing changes.",
+                "failure_modes": "- The file is missing: nothing is printed."}.items():
+            self._fill(d, change, agent, "spec", key, content)
+        for rec in d._docs(change):
+            if rec["doc"].startswith("specs/"):
+                for key, content in {
+                        "current": "Nothing greets the user.", "change": "Add the greeting.",
+                        "contracts": "```text\nsrc/greet.txt: hello\n```",
+                        "acceptance": "- Given the program, when it runs, then it says hello."}.items():
+                    self._fill(d, change, agent, rec["doc"], key, content)
+        tier = ce.change.tier
+        self._set(d, change, agent, "oracle", "content", json.dumps(oracle or ORACLE))
+        self._set(d, change, agent, "environment", "content", json.dumps(environment or (
+            ENVIRONMENT if self.cfg.environment is not None else NO_ENVIRONMENT)))
+        self._set(d, change, agent, "tickets", "content", json.dumps(doc or plan_doc(
+            tasks or TASKS, criteria or (("verify", "can-merge") if tier == "R0"
+                                         else ("verify", "review", "can-merge")), scaffold)))
+
+    def _redraft(self, stage: str, write) -> None:
+        """Change a frozen stage's drafts (the publish run renders them next): as if the person
+        had finalised this content."""
+        from legion_orch.drafting import Actor
+        d, cid = self.ctl.drafts, self.ce.cid
+        st = d._stage(cid, stage)
+        d.set_stage(cid, stage, state="drafting")
+        try:
+            write(d, cid, Actor.agent({"requirements": "intake", "spec": "planner"}[stage],
+                                      st["ticket_id"]))
+        finally:
+            d.set_stage(cid, stage, state=st["state"])
+
+    # ------------------------------------------------------------------ the intent stage
+    INTENT = {"summary": "Greet the user.",
+              "why": "Nobody says hello today.",
+              "who": "- The user: is greeted",
+              "outcomes": "- The user is greeted.",
+              "scenarios": "- When the program runs, it says hello.",
+              "in_scope": "- Printing a greeting",
+              "out_of_scope": "- Translations",
+              "success_measures": "- Running it prints hello."}
+
+    async def draft_intent(self, sections: dict[str, str] | None = None) -> None:
+        """The explorer drafts the intent and the person agrees its play-back (no turns: the
+        drafts are written directly, as the agent's tools would)."""
+        from legion_orch.drafting import Actor
+        d, iv, cid = self.ctl.drafts, self.ctl.interview, self.ce.cid
+        agent = Actor.agent("explorer", self.ce.drafting.store._stage(cid, "intent")["ticket_id"])
+        for key, content in (sections or self.INTENT).items():
+            d.section_set(agent, cid, "intent", key, content,
+                          d.read(cid, "intent", [key])["sections"][0]["hash"] or None)
+        [q] = iv.ask(agent, cid, [{"title": "Is this the intent?", "body": "Here it is: …",
+                                   "kind": "confirm",
+                                   "raised_by": {"kind": "explorer", "ref": "playback"}}])["ids"]
+        iv.answer(Actor.user("miles"), cid, q, {"value": "yes"}, iv.questions(cid)[q]["hash"])
+
+    async def publish(self, tid: str, stage: str, outputs: dict[str, str], *,
+                      tamper: str | None = None, exit_agent: bool = True):
+        """Play a drafting ticket's publish run: publish_render, write every file as rendered
+        (``tamper``: that path changed), report DONE naming ``outputs`` (name -> path)."""
+        run = self.run(tid)
+        atts = await self.published(tid, stage, tamper=tamper)
+        named = {n: [atts[q] for q in atts if q.startswith(p)] if p.endswith("/") else atts[p]
+                 for n, p in outputs.items()}          # a path ending in / names a list output
+        return await self.report(run, list(atts.values()), outputs=named, exit_agent=exit_agent)
+
+    async def published(self, tid: str, stage: str, *, tamper: str | None = None) -> dict[str, str]:
+        """The first half of a publish run: publish_render, every file written as rendered
+        (``tamper``: that path changed). Returns path -> attestation."""
+        from legion_orch.drafting.publish import publish_render
+        run = self.run(tid)
+        files = publish_render(self.ctl.drafts, self.ctl.interview, self.ce.cid, stage)["files"]
+        atts = {}
+        for f in files:
+            content = f["content"] + ("\n<!-- changed -->\n" if f["path"] == tamper else "")
+            v = await self.ce.agent_write(run, f["path"], content, self.ce.latest(f["path"]))
+            atts[f["path"]] = v.attestation
+        return atts
+
+    async def explore(self, approver: str | None = None, *, forget: bool = False,
+                      sections: dict[str, str] | None = None) -> None:
+        """The intent stage end to end: drafted, finalised, published, signed at H-0.
+        ``forget``: the fake runner's record starts after it (tests look from intake on);
+        ``sections``: written over the default intent's (e.g. its Sources)."""
+        await self.draft_intent({**self.INTENT, **(sections or {})})
+        await self.ce.finalise_stage("intent")
+        await self.settle()
+        await self.publish("explore", "intent", {"intent": "tickets/explore/intent.md"})
+        if forget:
+            self.runner.forget()
+        await self.signoff("H-0", approver=approver or self.ce.change.requester or "miles")
+        if forget:                      # its sandbox goes once H-0 has passed
+            self.runner.forget({r.sandbox for r in self.runs("explore") if r.sandbox})
+
     # ------------------------------------------------------------------ playing an agent
     async def write(self, run: Run, rel: str, content: str | dict) -> str:
         """Write ``rel`` in the run's ticket's directory (``tickets/<id>/<rel>``)."""
@@ -492,11 +693,16 @@ class Flow:
         return sha
 
     # ------------------------------------------------------------------ role scripts
-    async def intake(self, risk: dict | None = None, reqs: str = "- REQ-1: greet.txt says hello\n"):
+    async def intake(self, risk: dict | None = None, reqs: str | None = None):
+        """Intake's publish run (the requirements stage, drafted and finalised as it opened);
+        ``risk`` / ``reqs`` (``- REQ-n: text`` lines): what the person finalised instead."""
         r = self.run("intake")
-        req = await self.write(r, "requirements.md", f"# Requirements\n\n{reqs}")
-        rsk = await self.write(r, "risk.json", risk or signals())
-        return await self.report(r, [req, rsk], outputs={"requirements": req, "risk": rsk})
+        if risk is not None or reqs is not None:
+            self._redraft("requirements", lambda d, c, a: self._draft_requirements(
+                d, c, a, reqs or self.REQS, risk or signals()))
+        t = r.ticket
+        return await self.publish(t, "requirements", {"requirements": f"tickets/{t}/requirements.md",
+                                                       "risk": f"tickets/{t}/risk.json"})
 
     async def plan(self, tasks=None, oracle=None, environment: dict | None = None,
                    criteria: tuple[str, ...] | None = None, doc: dict | None = None,
@@ -505,11 +711,25 @@ class Flow:
         and the tickets (``doc``; else built from task-like dicts, ``tasks``, with the tier's
         criteria – ``criteria`` to say otherwise)."""
         r = self.run(tid)
-        reqs = re.findall(r"REQ-[0-9]+", self.ce.doc("tickets/intake/requirements.md").content)
-        spec = await self.write(r, "spec.md", f"# Spec (attempt {r.attempt})\n")
-        specs = [await self.write(r, f"specs/{q}.md", (
-            f"# {q} delta (attempt {r.attempt})\n\n## Current behaviour\nmissing\n\n"
-            "## Change\nadd it\n\n## Acceptance criteria\n- works\n")) for q in dict.fromkeys(reqs)]
+        if not self.ticket(tid).drafting:            # a replan's own planner ticket (no drafting)
+            return await self._plan_directly(r, tasks, oracle, environment, criteria, doc, scaffold)
+        if any(x is not None for x in (tasks, oracle, environment, criteria, doc, scaffold)):
+            self._redraft("spec", lambda d, c, a: self._draft_spec(
+                d, c, a, self.ce, tasks=tasks, oracle=oracle, environment=environment,
+                criteria=criteria, doc=doc, scaffold=scaffold))
+        t = r.ticket
+        return await self.publish(t, "spec", {
+            "spec": f"tickets/{t}/spec.md", "specs": f"tickets/{t}/specs/",
+            "oracle": f"tickets/{t}/oracle.json", "environment": f"tickets/{t}/environment.json",
+            "tickets": f"tickets/{t}/tickets.json"})
+
+    async def _plan_directly(self, r, tasks, oracle, environment, criteria, doc, scaffold):
+        """A non-drafting planner ticket writes its documents itself: the spec stage's drafts,
+        rendered, and its own JSON documents."""
+        d, cid = self.ctl.drafts, self.ce.cid
+        spec = await self.write(r, "spec.md", d.render(cid, "spec"))
+        specs = [await self.write(r, f"{rec['doc']}.md", d.render(cid, rec["doc"]))
+                 for rec in d._docs(cid) if rec["doc"].startswith("specs/")]
         orc = await self.write(r, "oracle.json", oracle or ORACLE)
         env = await self.write(r, "environment.json", environment or (
             ENVIRONMENT if self.cfg.environment is not None else NO_ENVIRONMENT))

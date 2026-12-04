@@ -52,6 +52,8 @@ controller only fills in placeholders.
 | `${MCP_VERSIONS}` | MCP protocol revisions the gateway accepts |
 | `${MCP_MAX_BODY_BYTES}` | largest MCP request the gateway inspects (`server.mcp_max_body_bytes`); larger ones are dropped with a connection reset |
 | `${MCP_TOOLS}` | tool names the controller's MCP server registers (the tools/call allowlist) |
+| `${DRAFTING_PATH}` | the drafting tools' endpoint path on the same listener, `/drafting/mcp` (drafting roles only; the controller checks role and ticket) |
+| `${DRAFTING_TOOLS}` | tool names the drafting MCP server registers (that endpoint's tools/call allowlist) |
 | `${GIT_PUSH_DENY_RULES}` | deny rules of the git profile: [] for `legion-git-push`, a POST git-receive-pack deny for `legion-git` |
 | `${A2A_HOST}` | A2A listener host as seen from sandboxes (server.public_host) |
 | `${A2A_PORT}` | A2A listener port (server.a2a_port) |

@@ -1,0 +1,23 @@
+{
+  "x-format": "markdown",
+  "description": "The spec overview (spec.md): ties the delta specs together. Sections follow the architect-planner soul's list. Technical sections are written by the agent; the user comments on them.",
+  "title": {"required": true},
+  "sections": [
+    {"key": "overview", "heading": "Overview", "required": true, "format": "prose",
+     "guidance": "What changes, as a whole, in a few sentences the requester recognises."},
+    {"key": "contracts", "heading": "Contracts", "required": false, "format": "technical", "author": "agent",
+     "guidance": "Contracts shared by several requirements. Contracts specific to one requirement go in its delta spec."},
+    {"key": "file_placement", "heading": "File placement", "required": true, "format": "list", "author": "agent",
+     "guidance": "Where new and changed code lives, and why there."},
+    {"key": "flow", "heading": "Data and control flow", "required": true, "format": "technical", "author": "agent",
+     "guidance": "How data and control move through the change on the happy, null, empty and error paths."},
+    {"key": "compatibility", "heading": "Compatibility", "required": true, "format": "prose", "author": "agent",
+     "guidance": "What existing behaviour, data and callers keep working, and anything that doesn't."},
+    {"key": "failure_modes", "heading": "Failure modes", "required": true, "format": "list", "author": "agent",
+     "guidance": "What can go wrong at run time and what the system does then."}
+  ],
+  "completeness": [
+    {"rule": "has_doc", "for_each": {"doc": "requirements", "repeat": "REQ"}, "doc": "specs/{id}",
+     "message": "Every requirement needs a finished delta spec."}
+  ]
+}

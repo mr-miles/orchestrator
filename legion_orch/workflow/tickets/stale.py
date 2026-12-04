@@ -69,7 +69,8 @@ def resign(t: Mapping[str, Ticket], plan: Replan,
             y.criteria = [*y.criteria, sid]
             a.tree.append(Ticket(id=sid, parent=y.id, role="criterion", type=SIGNOFF,
                                  goal=model.goal, signs=signs, waivable=model.waivable,
-                                 applies=model.applies if model.applies in signs else None))
+                                 applies=model.applies if model.applies in signs else None,
+                                 signer=model.signer))
             added.append(sid)
     return added
 
@@ -122,6 +123,7 @@ def renewal(t: Mapping[str, Ticket], x: Ticket, into: str, group: int, taken: se
                                          "since": "", "waiting": None}))
     fresh = Ticket(id=nid, type=x.type, goal=x.goal, labels=list(x.labels),
                    inputs=list(x.inputs), work=dict(x.work), limit=x.limit, keep=x.keep,
+                   drafting=x.drafting,
                    findings=list(findings), criteria=[c.id for c in tree])
     return Add(fresh, into, group, new_group=True, tree=tree)
 

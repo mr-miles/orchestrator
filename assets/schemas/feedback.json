@@ -1,0 +1,18 @@
+{
+  "x-format": "markdown",
+  "description": "Feedback on a stage from a later agent (intake, planner), the critic or a sign-off (03 § 7). Written once into the store; the stage's agent addresses each point in the drafts.",
+  "title": {"required": true},
+  "sections": [
+    {"key": "stage", "heading": "Stage", "required": true, "format": "choice",
+     "enum": ["intent", "requirements", "spec"],
+     "guidance": "The stage this feedback concerns."},
+    {"key": "from", "heading": "From", "required": true, "format": "choice",
+     "enum": ["intake", "planner", "critic", "H-0", "H-1", "H-E1"],
+     "guidance": "Who raised it."},
+    {"key": "points", "heading": "Points", "required": true, "format": "list", "item_id": "P",
+     "min_items": 1, "max_items": 20,
+     "guidance": "One problem per item, in plain words, naming the item ids it concerns: 'S-2 doesn't say who confirms an invoice with no purchase order.'"},
+    {"key": "source", "heading": "Source", "required": false, "format": "prose",
+     "guidance": "Where the points were taken from, e.g. the critique document."}
+  ]
+}

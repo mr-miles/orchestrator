@@ -27,6 +27,18 @@
    "controller:sync"
   ],
   [
+   "intent",
+   "grouping"
+  ],
+  [
+   "explore",
+   "agent:explorer"
+  ],
+  [
+   "H-0",
+   "human:signoff"
+  ],
+  [
    "requirements",
    "grouping"
   ],
@@ -132,12 +144,17 @@
   ]
  ],
  "stale": {
+  "agent:intake": "redo",
   "agent:oracle": "redo",
+  "agent:planner": "redo",
   "controller:provision": "redo"
  },
  "start_ids": [
   "change",
   "workspace",
+  "intent",
+  "explore",
+  "H-0",
   "requirements",
   "intake",
   "H-1",

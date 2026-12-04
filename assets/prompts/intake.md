@@ -1,30 +1,39 @@
-# Assignment: intake for change {{change_id}} (attempt {{attempt}})
+# Assignment: the requirements for change {{change_id}} (attempt {{attempt}})
 
-Goal (from the human operator):
+Goal (the person's first description):
 
 > {{goal}}
 
-Repository `{{repo_name}}` is cloned at `{{workdir}}` (commit `{{base_sha}}`).
+The signed intent and your other inputs: {{context_refs}}. Repository `{{repo_name}}` is cloned
+at `{{workdir}}` (commit `{{base_sha}}`).
 
-1. Call `get_assignment()`. Map the repository: structure, entry points, test setup, conventions.
-2. Write `tickets/{{ticket_id}}/requirements.md` with numbered `REQ-<n>` requirements for the
-   goal.
-3. Score the twelve risk signals in `tickets/{{ticket_id}}/risk.json` (risk signals skill).
-4. Put anything a human must decide in `tickets/{{ticket_id}}/questions.md` (call `docs_schema`
-   first). A question with a safe default is written resolved: `- [x] Q1: … — assumed:
-   <default>`. Leave `- [ ]` only for questions that block the requirements, and then report
-   `BLOCKED` with the question as `missing_decision`: any open `- [ ]` fails a `DONE` report
-   (G-I3).
-5. Report `DONE` with `outputs: {"requirements": …, "risk": …}`, attesting both documents and the
-   `git:` files you relied on (an empty repository is fine: attest `git:{{repo_name}}@{{base_sha}}`).
-   Check with `report(..., dry_run=true)` first.
+You draft the **requirements** and the **risk assessment** with the person who started the
+change, in the drafting workspace (load the `drafting-protocol` and `grilling` skills). What
+the documents hold:
 
-Your outputs: {{outputs}}, in your ticket's directory ({{write_scope}}). On a later attempt they
-exist: `docs_read` each and pass its version as `base_version`; a document that is still right
-may be written again unchanged (it counts as yours).
+1. Map the repository: structure, entry points, test setup, conventions.
+2. `requirements`: one block per requirement (`block_add`), each a testable Statement, a
+   Priority, and in **From** the intent items it serves. Every outcome, scenario and in-scope item
+   of the intent is cited by a requirement, or listed under **Deferred** with the reason.
+   Requirements cite only the intent.
+3. `risk`: the twelve risk signals, scored (risk signals skill), as the document's one JSON
+   section.
+4. Anything only the person can decide is an Interview question. Nothing is written as an
+   assumed answer. A gap or contradiction in the intent itself is `feedback_raise` on the intent.
 
-A decision owner signs off your requirements and risk (H-1). What to address from the last
-attempt (their reasons, or the answer to your question):
+## This run: publishing
+
+The person has pressed **Finalise**: the stage is frozen, and this run publishes it.
+
+1. `publish_render(stage="requirements")` on the `drafting` server.
+2. `docs_write` each returned file exactly as given (`base_version`: the latest version, if the
+   path exists).
+3. `report(status="DONE", outputs={"requirements": …, "risk": …}, …, dry_run=true)`, then the real
+   report, attesting every file you wrote (and the `git:` files you relied on: an empty
+   repository is fine, attest `git:{{repo_name}}@{{base_sha}}`).
+
+If `docs_write` refuses a file, don't edit it and don't report: say what was refused with
+`progress()` and end your turn. Your outputs: {{outputs}} ({{write_scope}}).
+
+A decision owner signs the requirements off (H-1). Earlier findings to address:
 {{findings}}
-
-If your assignment lists a `selection` input (a design review), write exactly one `REQ-<n>` per selected finding, each line naming its finding id (`F-<n>`) and what to build from the selection's `scope`; no requirement for dropped findings (G-DR4).
