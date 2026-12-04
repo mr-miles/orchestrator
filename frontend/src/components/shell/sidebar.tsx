@@ -1,6 +1,7 @@
 import {
   BotIcon,
   BriefcaseIcon,
+  FilePenLineIcon,
   FolderGitIcon,
   InboxIcon,
   PanelLeftCloseIcon,
@@ -122,6 +123,9 @@ export function AppSidebar({
   const needs = attention?.needs_you.length ?? 0
   const unread = (attention?.inbox ?? []).filter((i) => !isRead(i.key)).length
   const active = changes.filter((c) => c.status === 'ACTIVE').length
+  const drafts = new Set(
+    (attention?.needs_you ?? []).filter((i) => i.kind === 'draft').map((i) => i.change),
+  ).size
   const ws = route.page === 'workspace' || route.page === 'change' ? route.ws : null
   return (
     <nav aria-label="Main" className={cn('flex h-full flex-col gap-6', collapsed ? 'p-2' : 'p-3')}>
@@ -178,6 +182,21 @@ export function AppSidebar({
             collapsed={collapsed}
           />
         ))}
+        <Item
+          href={formatHash({ page: 'drafts' })}
+          icon={FilePenLineIcon}
+          label="Drafts"
+          onClick={onNavigate}
+          active={route.page === 'drafts'}
+          collapsed={collapsed}
+          dot={drafts > 0 ? 'destructive' : undefined}
+        >
+          {drafts > 0 && (
+            <Badge variant="destructive" title={`${drafts} waiting for you`}>
+              {drafts}
+            </Badge>
+          )}
+        </Item>
         <Item
           href={formatHash({ page: 'inbox' })}
           icon={InboxIcon}

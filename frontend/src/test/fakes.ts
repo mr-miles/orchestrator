@@ -37,6 +37,7 @@ export class FakeEventSource extends EventTarget {
 export interface Call {
   url: string
   body?: unknown
+  method?: string
 }
 
 /** ``fetch`` answering from ``routes`` (path prefix -> JSON), recording every call. */
@@ -44,7 +45,11 @@ export function fakeFetch(routes: Record<string, unknown>) {
   const calls: Call[] = []
   const fn = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
-    calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+    calls.push({
+      url,
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      method: init?.method ?? 'GET',
+    })
     const key = Object.keys(routes)
       .filter((k) => url.startsWith(k))
       .sort((a, b) => b.length - a.length)[0]

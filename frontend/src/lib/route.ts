@@ -2,6 +2,7 @@
  *
  *   #/work                                     every change, by workspace or all together
  *   #/inbox                                    what needs you, and the inbox
+ *   #/drafts                                   every change with a drafting workspace
  *   #/ws/<ws>[/<tab>]                          a workspace: its changes, documents, repository
  *   #/ws/<ws>/c/<change>/<tab>[/<ticket>]      a change (a ticket opens its sheet, once)
  *   #/config/<group>                           skills, workflows or agents: their definitions
@@ -24,6 +25,7 @@ export interface Focus {
 export type Route =
   | { page: 'work' }
   | { page: 'inbox' }
+  | { page: 'drafts' }
   | { page: 'workspace'; ws: string; tab: WorkspaceTab }
   | { page: 'change'; ws: string; cid: string; tab: TabId; focus: Focus | null }
   | { page: 'config'; group: ConfigGroup }
@@ -46,6 +48,7 @@ export function parseHash(hash: string): Route {
   }
   const [, head, a, b, c, d, e] = parts
   if (head === 'inbox') return { page: 'inbox' }
+  if (head === 'drafts') return { page: 'drafts' }
   if (head === 'config' && CONFIG_GROUPS.includes(a as ConfigGroup))
     return { page: 'config', group: a as ConfigGroup }
   if (head === 'ws' && a) {
@@ -65,6 +68,8 @@ export function formatHash(r: Route): string {
       return '#/work'
     case 'inbox':
       return '#/inbox'
+    case 'drafts':
+      return '#/drafts'
     case 'config':
       return `#/config/${r.group}`
     case 'workspace':
