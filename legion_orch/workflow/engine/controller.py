@@ -282,8 +282,12 @@ class Controller:
 
     # ------------------------------------------------------------------ lifecycle
     def load(self) -> None:
-        """Rebuild every change from the store."""
+        """Rebuild every change from the store. A change already loaded is kept: a second
+        engine for it would subscribe to its events too, answer its escalations in sandboxes the
+        controller doesn't serve and write stale run records over the live ones (M7)."""
         for cid in self.svc.tables.changes():
+            if cid in self.changes:
+                continue
             ce = ChangeEngine(self.svc, self, cid)
             ce.load()
             if ce.change.workspace not in self.hubs:      # its workspace left the config

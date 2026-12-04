@@ -147,3 +147,17 @@ async def test_restart_is_offered_for_a_waiting_build_and_not_a_grouping_ticket(
     d = f.ticket("delivery")
     d.status, d.waiting = "waiting", "escalated"                     # a grouping ticket waits
     assert "restart" not in remedies(f.ce, d) and "replan" in remedies(f.ce, d)
+
+
+
+@scenario()
+async def test_loading_twice_keeps_one_engine_per_change(f: Flow):
+    """M7: a resumed session loaded the controller, then its start-up loaded it again. Two
+    engines answered the change's events: the stale one asked the resolver in a sandbox the
+    controller didn't serve (the token endpoint refused it) and wrote stale run records."""
+    from legion_orch.bus import DocWritten, Escalated
+    ctl, ce = await f.restart()
+    subs = (ctl.svc.bus.subscribers(Escalated), ctl.svc.bus.subscribers(DocWritten))
+    ctl.load()
+    assert ctl.changes[f.ce.cid] is ce
+    assert (ctl.svc.bus.subscribers(Escalated), ctl.svc.bus.subscribers(DocWritten)) == subs

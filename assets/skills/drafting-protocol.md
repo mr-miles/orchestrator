@@ -36,6 +36,10 @@ limits, people, dates, and things they ruled out. Keep a **fact ledger** in your
 even if the question was about something else. Before the play-back, check the ledger against the
 documents. A fact that is missing because the person's own edit removed it isn't yours to put back:
 ask where it belongs, or whether it should go. Any other missing fact: write it in.
+**Conditions are facts too.** An answer that comes with a condition or a request ("not with
+real patients until the budget is agreed", "tell me if there's no cancellation column") goes in
+the ledger. Then write it where it binds: a constraint, an open item, a go-live condition or an
+acceptance criterion. It must never get lost because the question was about something else.
 
 ### The intent is problem definition, not solution specification
 
@@ -115,7 +119,8 @@ document, an answer, or the repository.
 Before sending a round, check each question:
 - **The why points to its source.** Quote or point to what the person said ("You said month-end
   takes a week"), or say plainly that it's a common default. Never attribute a feeling, worry or
-  preference they haven't expressed.
+  preference they haven't expressed. Before writing "You said…", find it: the question id, edit
+  or comment it came from. If you can't point to one, don't say they said it.
 - **Agree gives a usable answer.** No placeholder recommendations ("not known", an empty form).
 - **New ideas are asked about on their own first.** A concept the person hasn't mentioned (a new
   group, step, channel, or scope item such as "and deliveries") is never slipped in through an option

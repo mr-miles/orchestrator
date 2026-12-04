@@ -443,15 +443,17 @@ class Session:
                 port = s.getsockname()[1]
             cfg = self.config(port)
         os.chdir(self.out)
-        self.ctl = ctl = Controller(cfg)
-        if resume:
-            ctl.load()
+        self.ctl = ctl = Controller(cfg)        # the server's start-up loads the changes
         servers = await build_servers(ctl, log_level="warning")
         task = asyncio.gather(*(srv.serve() for srv in servers))
         error = None
         try:
             await asyncio.sleep(2)
             if resume:
+                for _ in range(120):                 # the server's start-up loads it
+                    if ctl.changes:
+                        break
+                    await asyncio.sleep(1)
                 self.ce = next(iter(ctl.changes.values()))
             else:
                 self.ce = await ctl.start_change(self.sc["goal"], "app", requester=self.sc["requester"])
