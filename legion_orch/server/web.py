@@ -36,6 +36,10 @@ from starlette.responses import (
 from starlette.routing import Route
 
 from ..config import Config
+from ..drafting import DraftError
+from ..drafting.mcp import build_drafting_mcp
+from ..drafting.web import STATUS as DRAFT_STATUS
+from ..drafting.web import drafting_routes
 from ..git import make_git_endpoint
 from ..identity import make_token_endpoint
 from ..sandbox import agentlog
@@ -47,7 +51,7 @@ from ..workflow.model import LIVE_RUN
 from . import browse, views
 from .a2a import build_a2a_app
 from .browse import BrowseError
-from .mcp import build_mcp
+from .mcp import build_mcp, tools_only
 
 log = logging.getLogger("legion.server")
 # The web UI: frontend/ built with bun (`bun run build`) into static/dist at packaging time.
@@ -79,11 +83,36 @@ def mcp_request_limit(cfg: Config) -> int:
     return cfg.server.mcp_max_body_bytes // 2
 
 
+DRAFTING_MCP_PATH = "/drafting/mcp"
+
+
 async def build_mcp_app(ctl: Controller) -> Starlette:
+    """The agent listener's MCP endpoints: ``/mcp`` (Legion's tools) and ``/drafting/mcp`` (the
+    drafting tools, for drafting roles; spec 03 § 4), each with its own session manager."""
     path = urlparse(ctl.cfg.server.mcp_url).path or "/mcp"
-    return (await build_mcp(ctl)).streamable_http_app(
-        streamable_http_path=path, stateless_http=True, json_response=True,
-        host=ctl.cfg.server.agent_host, max_request_body_size=mcp_request_limit(ctl.cfg))
+    opts = dict(stateless_http=True, json_response=True, host=ctl.cfg.server.agent_host,
+                max_request_body_size=mcp_request_limit(ctl.cfg))
+    legion = (await build_mcp(ctl)).streamable_http_app(streamable_http_path=path, **opts)
+
+    def caller(req):
+        found = ctl.run_for_bearer(bearer(req.headers.get("authorization", "")) if req else None)
+        if found is None:
+            return None
+        ce, run = found
+        ce.connected(run)
+        return ce.cid, run.ticket, run.role, run.id
+
+    drafting = build_drafting_mcp(ctl.drafts, caller, middleware=[tools_only]).streamable_http_app(
+        streamable_http_path=DRAFTING_MCP_PATH, **opts)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        async with legion.router.lifespan_context(legion), \
+                drafting.router.lifespan_context(drafting):
+            yield
+
+    return Starlette(routes=list(legion.routes) + list(drafting.routes), lifespan=lifespan,
+                     middleware=list(legion.user_middleware))
 
 
 def build_git_app(ctl: Controller) -> Starlette:
@@ -194,6 +223,8 @@ def build_app(ctl: Controller) -> Starlette:
                         data = await fn(request)
                 except PermissionError as e:
                     return JSONResponse({"error": str(e)}, status_code=403)
+                except DraftError as e:
+                    return JSONResponse(e.to_dict(), status_code=DRAFT_STATUS.get(e.code, 400))
                 except (WorkflowError, BadRequest) as e:
                     return JSONResponse({"error": str(e)}, status_code=400)
                 except (DocStoreError, BrowseError) as e:
@@ -522,6 +553,7 @@ def build_app(ctl: Controller) -> Starlette:
         Route("/api/doc/diff", doc_diff),
         Route("/api/doc/raw", doc_raw),
         Route("/api/runs/{run_id}/log", run_log),
+        *drafting_routes(ctl.drafts, api),
         # last: the UI's bundle and public files (anything else, by any method, is a 404)
         Route("/{path:path}", ui_file, methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]),
     ], lifespan=lifespan)
