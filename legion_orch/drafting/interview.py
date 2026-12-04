@@ -38,7 +38,7 @@ REVISABLE = ("title", "body", "kind", "options", "allow_other", "fields", "recom
              "depends_on")
 # section changes that make a play-back stale
 SECTION_KINDS = ("section_set", "section_edited", "section_cleared", "block_added",
-                 "block_retired", "block_retitled")
+                 "block_retired", "block_retitled", "block_restored")
 
 
 def _dumps(q: Mapping) -> str:

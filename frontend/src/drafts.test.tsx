@@ -41,6 +41,14 @@ async function connect(snapshot: Record<string, unknown> = {}) {
   return es
 }
 
+const noHighlights = (doc: string) => ({ doc, seen_rev: 3, rev: 3, sections: [], removed: [] })
+const HISTORY_ROUTES = {
+  [`${BASE}/docs/intent/highlights`]: noHighlights('intent'),
+  [`${BASE}/docs/intent/backlinks`]: { backlinks: {} },
+  [`${BASE}/seen`]: { bookmarks: { intent: 3 }, unread: [] },
+  [`${BASE}/history/groups`]: { groups: [], more: false, next_before_rev: null },
+}
+
 let calls: Call[]
 const ISSUES = [
   { code: 'required_empty', message: "Invoices: Why hasn't been written yet." },
@@ -85,6 +93,7 @@ beforeEach(() => {
     [`${BASE}/docs/intent`]: intentDoc(),
     [`${BASE}/stages/intent/check`]: { complete: false, valid: true, issues: ISSUES },
     [`${BASE}/interview`]: { ok: true },
+    ...HISTORY_ROUTES,
   })
 })
 
@@ -225,6 +234,9 @@ describe('the linked chain', () => {
       [`${BASE}/docs/intent/schema`]: { doc: 'intent', schema: 'intent', rules: RULES },
       [`${BASE}/docs/intent`]: intentDoc(),
       [`${BASE}/stages/requirements/check`]: { complete: true, valid: true, issues: [] },
+      [`${BASE}/docs/requirements/highlights`]: noHighlights('requirements'),
+      [`${BASE}/docs/requirements/backlinks`]: { backlinks: {} },
+      ...HISTORY_ROUTES,
     })
     renderApp()
     const ov = overview({

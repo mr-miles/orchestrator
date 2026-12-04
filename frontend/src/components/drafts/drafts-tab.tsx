@@ -60,12 +60,19 @@ export function DraftsTab({
   const [follow, setFollow] = useState(true)
   const lastTouch = useRef(0)
   const [announce, setAnnounce] = useState('')
+  const unread = useUnread(api, ov?.rev, place?.doc)
 
   const here = useRef<Place | null>(null)
   here.current = place
+  // through a ref, so ``open`` stays the same function as the overview moves on (the rendered
+  // documents' components depend on it)
+  const docsRef = useRef(ov?.documents)
+  useEffect(() => {
+    docsRef.current = ov?.documents
+  }, [ov?.documents])
   const stageOf = useCallback(
-    (doc: string) => ov?.documents.find((x) => x.doc === doc)?.stage ?? null,
-    [ov],
+    (doc: string) => docsRef.current?.find((x) => x.doc === doc)?.stage ?? null,
+    [],
   )
   const open = useCallback(
     (p: Place) => {
@@ -226,6 +233,13 @@ export function DraftsTab({
                 className={`block w-full space-y-1 rounded-md p-2 text-left text-sm hover:bg-muted ${place?.doc === d.doc ? 'bg-muted' : ''}`}
               >
                 <span className="flex items-center gap-1">
+                  {unread.has(d.doc) && place?.doc !== d.doc && (
+                    <span
+                      className="size-2 shrink-0 rounded-full bg-primary"
+                      role="img"
+                      aria-label="New changes"
+                    />
+                  )}
                   {d.title || typeLabel(d.doc)}
                   {(['risk', 'oracle', 'environment', 'tickets'].includes(d.doc) ||
                     d.doc === 'interview') && (
@@ -301,6 +315,27 @@ export function DraftsTab({
       </div>
     </DraftsContext>
   )
+}
+
+/** Documents someone else changed since the person last looked (the sidebar's dots), fresh as
+ * the workspace moves on and when the person leaves a document. */
+function useUnread(api: ReturnType<typeof draftsApi>, rev: number | undefined, here?: string) {
+  const [unread, setUnread] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    if (rev === undefined) return
+    let live = true
+    const t = setTimeout(() => {
+      api.bookmarks().then(
+        (b) => live && setUnread(new Set(b.unread)),
+        () => undefined,
+      )
+    }, 800)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [api, rev, here])
+  return unread
 }
 
 const STATE_ICON: Record<string, typeof CircleIcon> = {

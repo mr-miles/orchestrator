@@ -1,9 +1,10 @@
-import { Children, isValidElement, type ReactNode } from 'react'
+import { Children, isValidElement, useMemo, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { cn } from 'cn'
+import type { Backlink } from '@/lib/drafts'
 import { ID_RE, refItems } from '@/lib/drafts-view'
-import { useDrafts } from './context'
+import { useDrafts, type Place } from './context'
 
 const WIKI = /\[\[([^\]\n]+)\]\]/g
 
@@ -51,19 +52,76 @@ const plainText = (n: ReactNode): string =>
     )
     .join('')
 
-/** Read-only markdown: GFM, no raw HTML, item ids (``**O-2**``) as chips, ``[[doc]]`` links as
- * document chips. Links to the web open in a new tab. */
+/** "Used by REQ-1, REQ-3": what cites an item, each one click away. */
+export function UsedBy({ links, title = 'Used by' }: { links?: Backlink[]; title?: string }) {
+  const { open } = useDrafts()
+  if (!links?.length) return null
+  return (
+    <span className="ml-1 text-xs text-muted-foreground">
+      · {title}{' '}
+      {links.map((b, i) => (
+        <span key={`${b.doc}-${b.section}-${i}`}>
+          {i > 0 && ', '}
+          <button
+            type="button"
+            className="text-primary hover:underline"
+            onClick={() => open({ doc: b.doc, target: b.target ?? undefined })}
+          >
+            {b.label}
+          </button>
+        </span>
+      ))}
+    </span>
+  )
+}
+
+const LEAD_ID = /^([A-Z][A-Z0-9]*-[1-9][0-9]*)\b/
+
+/** Read-only markdown: GFM, no raw HTML, item ids (``**O-2**``) as chips with what cites them,
+ * ``[[doc]]`` links as document chips. Links to the web open in a new tab. */
 export function Rendered({
   content,
   highlight,
   className,
+  backlinks,
 }: {
   content: string
   highlight?: string
   className?: string
+  backlinks?: Record<string, Backlink[]>
 }) {
   const { open } = useDrafts()
-  const components: Components = {
+  // stable across renders: the stream re-renders often, and new component types would remount
+  // the content (losing a text selection being made to comment on)
+  const components = useMemo(
+    () => markdownComponents(open, highlight, backlinks),
+    [open, highlight, backlinks],
+  )
+  const text = content.replace(WIKI, (_, d: string) => `[${d}](#draft:${encodeURIComponent(d)})`)
+  return (
+    <div className={cn('space-y-2 leading-relaxed', className)}>
+      <Markdown remarkPlugins={[remarkGfm]} components={components} skipHtml>
+        {text}
+      </Markdown>
+    </div>
+  )
+}
+
+function markdownComponents(
+  open: (p: Place) => void,
+  highlight: string | undefined,
+  backlinks: Record<string, Backlink[]> | undefined,
+): Components {
+  return {
+    li: ({ children }) => {
+      const id = LEAD_ID.exec(plainText(children).trim())?.[1]
+      return (
+        <li>
+          {children}
+          {id && <UsedBy links={backlinks?.[id]} />}
+        </li>
+      )
+    },
     strong: ({ children }) => {
       const t = plainText(children)
       return ID_RE.test(t) ? (
@@ -106,14 +164,6 @@ export function Rendered({
     ),
     code: ({ children }) => <code className="rounded bg-muted px-1 text-[0.9em]">{children}</code>,
   }
-  const text = content.replace(WIKI, (_, d: string) => `[${d}](#draft:${encodeURIComponent(d)})`)
-  return (
-    <div className={cn('space-y-2 leading-relaxed', className)}>
-      <Markdown remarkPlugins={[remarkGfm]} components={components} skipHtml>
-        {text}
-      </Markdown>
-    </div>
-  )
 }
 
 /** A reference list as chips: each referenced item with its text (from the picker options) and

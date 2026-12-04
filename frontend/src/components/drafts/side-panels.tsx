@@ -1,25 +1,41 @@
 import { useState } from 'react'
+import { Undo2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { actorName, type Activity, type StageName, type Thread } from '@/lib/drafts'
+import {
+  actorName,
+  type Activity,
+  type StageName,
+  type Thread,
+  type TurnState,
+  type TurnSummary,
+} from '@/lib/drafts'
 import { useDrafts } from './context'
 import { agentStatus, typeLabel } from '@/lib/drafts-view'
 
 const when = (at: string) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
-/** Plain-language lines from the agent's activity posts, grouped per turn, each linking to its
- * section. */
+/** The agent's status, each finished turn's summary (what it changed, with Undo turn), and the
+ * plain-language lines it posted, grouped per turn, each linking to its section. */
 export function ActivityPanel({ stage }: { stage: StageName }) {
   const { drafts, open, me } = useDrafts()
   const status = agentStatus(drafts.turns[stage])
-  const groups: { turn: string | null; items: Activity[] }[] = []
+  const groups: { turn: string | null; at: string; items: Activity[]; summary?: TurnState }[] = []
   for (const a of [...drafts.activity].reverse()) {
     const last = groups[groups.length - 1]
     if (last && last.turn === (a.turn_id ?? null)) last.items.push(a)
-    else groups.push({ turn: a.turn_id ?? null, items: [a] })
+    else groups.push({ turn: a.turn_id ?? null, at: a.at, items: [a] })
   }
+  for (const t of drafts.summaries.filter((x) => x.stage === stage)) {
+    const g = groups.find((x) => x.turn === t.turn_id)
+    if (g) {
+      g.summary = t
+      if (t.at > g.at) g.at = t.at
+    } else groups.push({ turn: t.turn_id, at: t.at, items: [], summary: t })
+  }
+  groups.sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0))
   return (
     <div className="space-y-3 text-sm">
       <p className="flex items-center gap-2" role="status" aria-live="polite">
@@ -32,6 +48,9 @@ export function ActivityPanel({ stage }: { stage: StageName }) {
       {groups.length === 0 && <p className="text-muted-foreground">Nothing yet.</p>}
       {groups.map((g, i) => (
         <div key={`${g.turn}-${i}`} className="space-y-1 border-l-2 pl-3">
+          {g.summary?.summary && g.summary.turn_id && (
+            <TurnCard turn={g.summary.turn_id} summary={g.summary.summary} />
+          )}
           {g.items.map((a, j) => (
             <p key={j}>
               <span className="text-xs text-muted-foreground">{when(a.at)} </span>
@@ -51,6 +70,48 @@ export function ActivityPanel({ stage }: { stage: StageName }) {
           ))}
         </div>
       ))}
+    </div>
+  )
+}
+
+/** A finished turn in plain words (10 § Turn summaries), with Undo turn: all or nothing. */
+function TurnCard({ turn, summary }: { turn: string; summary: TurnSummary }) {
+  const { api, open } = useDrafts()
+  const [busy, setBusy] = useState(false)
+  const undo = async () => {
+    if (!window.confirm('Undo everything the agent changed in this turn?')) return
+    setBusy(true)
+    try {
+      await api.undoTurn(turn)
+      toast.success('Turn undone')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="space-y-1 rounded-md bg-muted/50 p-2" aria-label="What the agent changed">
+      <p className="font-medium">{summary.headline || 'Agent finished'}</p>
+      {summary.docs.map((d) => (
+        <p key={d.doc ?? d.title}>
+          {d.doc && d.doc !== 'interview' ? (
+            <button
+              type="button"
+              className="font-medium hover:underline"
+              onClick={() => open({ doc: d.doc as string })}
+            >
+              {d.title}
+            </button>
+          ) : (
+            <span className="font-medium">{d.title}</span>
+          )}
+          <span className="text-muted-foreground"> {d.items.join(' · ')}</span>
+        </p>
+      ))}
+      <Button size="xs" variant="ghost" disabled={busy} onClick={() => void undo()}>
+        <Undo2Icon /> Undo this turn
+      </Button>
     </div>
   )
 }

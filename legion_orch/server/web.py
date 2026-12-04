@@ -597,7 +597,8 @@ def build_app(ctl: Controller) -> Starlette:
                          on_wake=ctl.drafting_turns.event,
                          finalise=lambda cid, stage: ctl.get(cid).finalise_stage(stage),
                          reopen=lambda cid, stage, why: ctl.get(cid).reopen_stage(stage, why),
-                         feedback=getattr(ctl, "feedback", None)),
+                         feedback=getattr(ctl, "feedback", None),
+                         history=getattr(ctl, "draft_history", None)),
         # last: the UI's bundle and public files (anything else, by any method, is a 404)
         Route("/{path:path}", ui_file, methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]),
     ], lifespan=lifespan)

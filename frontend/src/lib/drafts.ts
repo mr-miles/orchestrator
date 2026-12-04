@@ -180,6 +180,85 @@ export interface TurnState {
   state: 'waking' | 'started' | 'progress' | 'finished' | 'failed'
   message?: string | null
   at: string
+  /** a finished turn: what it changed, in plain words (10 § Turn summaries) */
+  summary?: TurnSummary | null
+}
+
+export interface TurnSummary {
+  headline: string
+  docs: { doc: string | null; title: string; items: string[] }[]
+}
+
+/** A word diff of two versions' display text: ``eq`` and ``del`` spell the old one, ``eq`` and
+ * ``ins`` the new. */
+export type DiffPart = ['eq' | 'del' | 'ins', string]
+
+export interface UndoCheck {
+  ok: boolean
+  reason?: string
+}
+
+export interface HistoryRecord extends ChangeRecord {
+  label: string
+  diff?: DiffPart[]
+  rewritten?: boolean
+  undo: UndoCheck
+}
+
+/** One agent turn, one person's editing session, or a stage event (10 § History). */
+export interface HistoryGroup {
+  kind: 'turn' | 'session' | 'event'
+  actor: ActorRef
+  turn_id: string | null
+  from_rev: number
+  to_rev: number
+  started_at: string
+  ended_at: string
+  summary: TurnSummary
+  records: HistoryRecord[]
+  undo_turn?: UndoCheck
+}
+
+/** What someone else changed in a document since the viewer last looked (10 § Highlights). */
+export interface SectionChange {
+  key: string
+  label: string
+  rev: number
+  at: string
+  by: ActorRef[]
+  diff: DiffPart[]
+  rewritten: boolean
+}
+
+export interface Highlights {
+  doc: string
+  seen_rev: number | null
+  rev: number
+  sections: SectionChange[]
+  removed: {
+    block: string
+    title: string
+    change_id: string
+    by: ActorRef
+    at: string
+    undo: UndoCheck
+  }[]
+}
+
+/** What points at an item (09 § Navigating the linked chain): a citing reference list, or a
+ * requirement's delta spec. */
+export interface Backlink {
+  doc: string
+  section: string | null
+  target: string | null
+  label: string
+}
+
+export interface UndoResult {
+  ok: true
+  rev: number
+  records: string[]
+  issues: Issue[]
 }
 
 export interface ChangeRecord {
@@ -192,6 +271,8 @@ export interface ChangeRecord {
   kind: string
   before?: string | null
   after?: string | null
+  undo_of?: string
+  detail?: Record<string, unknown> | null
 }
 
 export interface Snapshot {
@@ -214,6 +295,8 @@ export interface DraftsState {
   feedback: Record<string, Feedback>
   activity: Activity[]
   turns: Partial<Record<StageName, TurnState>>
+  /** finished turns' summaries, oldest first */
+  summaries: TurnState[]
   /** the last change per document, for highlights (10) */
   changed: Record<string, { rev: number; sections: string[]; by: ActorRef; client_id?: string }>
 }
@@ -228,6 +311,7 @@ export const EMPTY_DRAFTS: DraftsState = {
   feedback: {},
   activity: [],
   turns: {},
+  summaries: [],
   changed: {},
 }
 
@@ -311,6 +395,7 @@ export function draftsReducer(s: DraftsState, e: DraftEvent): DraftsState {
         // what was known before the reconnect stays useful (turns, activity)
         turns: s.turns,
         activity: s.activity,
+        summaries: s.summaries,
       }
     }
     case 'doc_changed': {
@@ -365,8 +450,13 @@ export function draftsReducer(s: DraftsState, e: DraftEvent): DraftsState {
       return { ...s, threads: { ...s.threads, [e.data.thread.thread]: e.data.thread } }
     case 'activity':
       return { ...s, activity: [...s.activity, e.data].slice(-MAX_ACTIVITY) }
-    case 'turn_state':
-      return { ...s, turns: { ...s.turns, [e.data.stage]: e.data } }
+    case 'turn_state': {
+      const turns = { ...s.turns, [e.data.stage]: e.data }
+      const d = e.data
+      if (d.state !== 'finished' || !d.summary || !d.turn_id) return { ...s, turns }
+      const summaries = [...s.summaries.filter((x) => x.turn_id !== d.turn_id), d].slice(-50)
+      return { ...s, turns, summaries }
+    }
     case 'stage_state': {
       if (!s.overview) return s
       const stages = s.overview.stages.map((x) =>
@@ -590,6 +680,33 @@ export function draftsApi(cid: string, who: Who, clientId: string) {
     finalise: (stage: StageName) => post<{ note?: string }>(`/stages/${stage}/finalise`),
     reopen: (stage: StageName, reason?: string) =>
       post<{ note?: string }>(`/stages/${stage}/reopen`, reason ? { reason } : {}),
+    // history, undo, restore, bookmarks (10)
+    history: (q: { doc?: string; section?: string; beforeRev?: number } = {}) => {
+      const p = new URLSearchParams()
+      if (q.doc) p.set('doc', q.doc)
+      if (q.section) p.set('section', q.section)
+      if (q.beforeRev !== undefined) p.set('before_rev', String(q.beforeRev))
+      const qs = p.toString()
+      return call<{ groups: HistoryGroup[]; more: boolean; next_before_rev: number | null }>(
+        'GET',
+        `${base}/history/groups${qs ? `?${qs}` : ''}`,
+      )
+    },
+    undoChange: (id: string) => post<UndoResult>(`/undo/change/${enc(id)}`),
+    undoTurn: (turn: string) => post<UndoResult>(`/undo/turn/${enc(turn)}`),
+    restore: (doc: string, section: string, rev: number) =>
+      post<UndoResult>(`${sec(doc, section)}/restore`, { rev }),
+    seen: (doc: string, rev: number) =>
+      post<{ doc: string; seen_rev: number }>('/seen', { doc, rev }),
+    bookmarks: () =>
+      call<{ bookmarks: Record<string, number>; unread: string[] }>(
+        'GET',
+        `${base}/seen?viewer=${enc(who.approver)}`,
+      ),
+    highlights: (doc: string) =>
+      call<Highlights>('GET', `${base}/docs/${enc(doc)}/highlights?viewer=${enc(who.approver)}`),
+    backlinks: (doc: string) =>
+      call<{ backlinks: Record<string, Backlink[]> }>('GET', `${base}/docs/${enc(doc)}/backlinks`),
     stageCheck: (stage: StageName) =>
       call<{ complete: boolean; issues: Issue[] }>('GET', `${base}/stages/${stage}/check`),
     base,
