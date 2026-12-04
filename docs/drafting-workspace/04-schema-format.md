@@ -204,8 +204,8 @@ Validation returns issues, never free text only:
 ```
 
 `message` is plain language suitable for a non-technical user (they never see `code`). Codes:
-`unknown_section`, `section_order`, `heading_level`, `format_mismatch`, `list_nested`,
-`table_columns`, `table_cell_empty`, `table_cell_multiline`, `choice_value`, `too_large`,
+`title_missing`, `unknown_section`, `section_order`, `heading_level`, `format_mismatch`,
+`list_nested`, `table_columns`, `table_cell_empty`, `choice_value`, `too_large`, `max_items`,
 `id_missing`, `id_changed`, `id_duplicate`, `id_retired`, `ref_unresolved`, `ref_not_allowed`,
 `required_empty`, `min_items`, `min_rows`, `repeat_min`, `coverage`, `has_doc`, `ref_stale`,
 `schema_changed` (06 § Schema versions), `open_question`, `agent_only` (a user write to an

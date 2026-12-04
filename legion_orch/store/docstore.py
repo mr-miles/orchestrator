@@ -125,7 +125,7 @@ class DocStore:
                                       f"DEFAULT '{'legacy' if col == 'schema' else ''}'")
             self.conn.commit()
 
-    def _validate(self, path: str, content: str, schema: str | None):
+    def _validate(self, path: str, content: str, schema: str | None, resolver=None):
         """Path, size and schema checks (G-W3); returns the bound schema and the content digest."""
         if not PATH_RE.match(path) or len(path) > 512:
             raise DocStoreError(f"invalid document path {path!r}")
@@ -133,7 +133,7 @@ class DocStore:
         if len(data) > MAX_DOC_BYTES:
             raise DocStoreError("document too large")
         try:
-            sch = self.schemas.check(path, content, schema)
+            sch = self.schemas.check(path, content, schema, resolver)
         except SchemaError as e:
             raise SchemaViolation(str(e)) from None
         return sch, "sha256:" + hashlib.sha256(data).hexdigest()
@@ -147,24 +147,25 @@ class DocStore:
         return latest, latest is not None and self.read(path, latest).sha256 == digest
 
     def check(self, path: str, content: str, *, base_version: int | None = None,
-              schema: str | None = None) -> DocCheck:
+              schema: str | None = None, resolver=None) -> DocCheck:
         """Every check :meth:`write` makes (path, size, G-W3 schema, G-W2 base version), without
         writing: what the write would create, or that it would change nothing."""
-        sch, digest = self._validate(path, content, schema)
+        sch, digest = self._validate(path, content, schema, resolver)
         with self.lock:
             latest, unchanged = self._unchanged(path, base_version, digest)
         return DocCheck(path=path, version=latest if unchanged else (latest or 0) + 1,
                         sha256=digest, schema=sch.name, unchanged=unchanged)
 
     def write(self, path: str, content: str, *, author: str, role: str,
-              base_version: int | None = None, schema: str | None = None) -> DocVersion:
+              base_version: int | None = None, schema: str | None = None,
+              resolver=None) -> DocVersion:
         """Create a new version. ``base_version`` must equal the current latest version
         (``None`` only for a new path) – optimistic concurrency (guard G-W2). The content must
         match the schema bound to ``path``; ``schema``, if given, must name that schema (G-W3).
 
         Content identical to the latest version creates nothing: that version is returned (its
         ``version`` then equals ``base_version``)."""
-        sch, digest = self._validate(path, content, schema)
+        sch, digest = self._validate(path, content, schema, resolver)
         with self.lock:
             latest, unchanged = self._unchanged(path, base_version, digest)
             if unchanged:
