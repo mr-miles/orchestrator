@@ -169,6 +169,9 @@ class DraftStore:
         self.committing_client: str | None = None     # the tab whose change is being announced
         # what else blocks a stage's Finalise: the interview (M3), feedback (M4)
         self.stage_extra: Callable[[str, str], list[dict]] | None = None
+        # (doc, data) -> what the engine's own checks will refuse at publish, beyond the
+        # schema: e.g. a ticket's work against its role's work schema (G-P1)
+        self.json_extra: Callable[[str, Any], list[str]] | None = None
         with self.lock:
             self.conn.executescript(SCHEMA)
             self.conn.commit()
@@ -666,6 +669,12 @@ class DraftStore:
                 for i in st["issues"]:
                     if i["code"] != "required_empty":
                         issues.append({"doc": rec["doc"]} | i | {"message": f"{name}: {i['message']}"})
+                if rec["kind"] == "json" and self.json_extra is not None:
+                    for k, row in self._sections(change, rec["doc"]).items():
+                        if row["content"].strip():
+                            for m in self.json_extra(rec["doc"], json.loads(row["content"])):
+                                issues.append({"doc": rec["doc"], "section": k,
+                                               "code": "invalid", "message": f"{name}: {m}"})
             extra = extra or self.stage_extra
             if extra is not None:
                 issues += extra(change, stage)
@@ -818,7 +827,10 @@ class DraftStore:
             raise DraftError("invalid", f"Not valid JSON: {e.msg} (line {e.lineno}).") from None
         if data is None:
             return ""
-        if errs := self.schemas.validate_data(rec["schema"], data):
+        errs = self.schemas.validate_data(rec["schema"], data)
+        if not errs and self.json_extra is not None:
+            errs = self.json_extra(rec["doc"], data)
+        if errs:
             raise DraftError("invalid", errs[0], {"issues": errs})
         return json.dumps(data, indent=2, ensure_ascii=False)
 

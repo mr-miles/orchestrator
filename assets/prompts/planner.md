@@ -31,6 +31,15 @@ instruction like "adjust until it passes".
 `oracle`, `environment` and `tickets` are JSON documents of one section each; the person
 comments on them, you change them.
 
+How it is built is yours, grounded in the repository: files, functions, formats, libraries.
+**What it does to people is theirs**, even in the spec. That covers who gets what and when, what
+happens to someone the normal path doesn't fit (no contact details, a foreign number), what is
+kept and for how long, limits, and where it runs (operating system, machine). Ask before writing
+any of these: a question with your recommendation, linked to the section. An edge case you
+found in the repository is a question for them, not a rule you choose. Every condition
+the person attached to an answer in any stage (a go-live gate, "tell me if…") is in the spec:
+as an acceptance criterion, a failure mode or a compatibility note.
+
 ## This run: publishing
 
 The person has pressed **Finalise**: the stage is frozen, and this run publishes it.

@@ -221,3 +221,45 @@ async def test_drafts_raise_attention_items(f: Flow):
         f.ce.save()
     assert "Ready to finalise (intent)" in titles()
     assert all(i.blocking for i in f.ce.attention_items if i.title.startswith("Ready"))
+
+
+@scenario(intent=False)
+async def test_finalise_is_refused_while_the_stages_ticket_is_not_drafting(f: Flow):
+    """M7 (invoice): the publish run reported BLOCKED, the drafts read 'drafting' and Finalise
+    answered 500. It is refused as read-only, and the drafts are left as they were."""
+    await f.draft_intent()
+    await f.ce.finalise_stage("intent")
+    await f.settle()
+    f.ctl.drafts.set_stage(f.ce.cid, "intent", state="drafting")
+    with pytest.raises(DraftError) as e:
+        await f.ce.finalise_stage("intent")
+    assert e.value.code == "stage_readonly" and "ticket is" in e.value.message
+    assert f.ctl.drafts._stage(f.ce.cid, "intent")["state"] == "drafting"
+
+
+@scenario(intent=False)
+async def test_a_drafted_plan_whose_work_its_role_would_refuse_is_refused_while_drafting(f: Flow):
+    """M7 (invoice, returns): the scaffold's work had no ``requirements``; Finalise let it
+    through and the publish guard (G-P1) refused it with the stage frozen. Now the write is
+    refused, so the planner fixes it while drafting."""
+    from engine_harness import TASKS, plan_doc
+    good = plan_doc(TASKS, ("verify", "can-merge"))
+    assert f.ctl._draft_json_problems("tickets", good) == []
+    bad = plan_doc(TASKS, ("verify", "can-merge"), scaffold={"goal": "set the project up"})
+    problems = f.ctl._draft_json_problems("tickets", bad)
+    assert problems and all(p.startswith("scaffold:") for p in problems)
+    assert any("requirements" in p for p in problems)
+    assert f.ctl._draft_json_problems("oracle", bad) == []
+    assert f.ctl.drafts.json_extra == f.ctl._draft_json_problems
+    # a plan drafted before the check: Finalise names it
+    d, cid = f.ctl.drafts, f.ce.cid
+    d.create_workspace(cid, "g")
+    d.open_stage(cid, "spec", "design")
+    planner = Actor.agent("planner", "design")
+    with pytest.raises(DraftError, match="scaffold:"):               # refused while drafting
+        d.section_set(planner, cid, "tickets", "content", json.dumps(bad), None)
+    d.json_extra = None
+    d.section_set(planner, cid, "tickets", "content", json.dumps(bad), None)
+    d.json_extra = f.ctl._draft_json_problems
+    issues = d.stage_check(cid, "spec")["issues"]
+    assert any(i.get("doc") == "tickets" and "requirements" in i["message"] for i in issues), issues

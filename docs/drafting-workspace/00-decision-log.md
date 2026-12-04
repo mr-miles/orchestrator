@@ -63,7 +63,7 @@ the answer records their version.
 | Q60 | Everything the user sees comes through the drafting tools. Legion reports only turn state and progress. |
 | Q61 | Each publish includes a plain-language activity history of the drafts. |
 | Q62 | The controller is the only validator. Browser editors restrict input from the same definitions. |
-| Q63 | MCP first. Add a CLI with file input only if scripted tests show problems with long content or escaping. No stdio MCP. |
+| Q63 | **MCP only** (decided 4 Dec 2026, after M7). No CLI with file input, no stdio MCP. 643 writes over five scripted sessions: 2.6 % content-trouble refusals, at most 2 attempts in a row, nothing given up. The one escaping artefact (prose describing `&lt;`) was markdown semantics, not transport; the drafting skill now says to write characters, not entities, and to put markup in code spans (15 § Results). |
 
 ## Schema
 

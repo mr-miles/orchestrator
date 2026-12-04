@@ -52,4 +52,4 @@ markers, escaping, emphasis style. Mitigations:
 | Yjs / CRDT co-editing | One user plus the agent (Q6); section locks and guards cover it (QL1) |
 | Vercel AI SDK / any new agent loop | Claude Code in the sandbox is the loop; Legion owns turns (Q5, Q49) |
 | Raw markdown editing (CodeMirror) | Q8: the user mustn't be able to enter anything the schema rejects |
-| A separate drafting CLI or stdio MCP | Not in v1; added only if scripted sessions show it's needed (Q63) |
+| A separate drafting CLI or stdio MCP | No: MCP only (Q63, decided after M7) |

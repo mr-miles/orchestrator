@@ -10,7 +10,13 @@ from typing import Any
 GIT_AUTH = r"""
 git_auth() {
   if [ -n "${LEGION_ACCESS_TOKEN:-}" ]; then
-    git -c http.extraHeader="Authorization: Bearer $LEGION_ACCESS_TOKEN" "$@"
+    # local development (LocalRunner): this step's token. The working copy keeps one for the
+    # agent's own git calls; a reused sandbox's is an earlier run's, expired by now: refresh it,
+    # and reset the header list here (an empty value) so the stale one isn't sent first.
+    if [ -d "${SB:-}/work/.git" ]; then
+      git -C "$SB/work" config http.extraHeader "Authorization: Bearer $LEGION_ACCESS_TOKEN"
+    fi
+    git -c http.extraHeader= -c http.extraHeader="Authorization: Bearer $LEGION_ACCESS_TOKEN" "$@"
   else
     git "$@"
   fi

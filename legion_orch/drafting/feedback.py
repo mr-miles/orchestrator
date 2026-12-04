@@ -12,6 +12,7 @@ store and relaunching the stage are the engine's (``publish`` callback, M4).
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
@@ -28,6 +29,23 @@ MAX_POINTS = 20
 # (change, path, content) -> the stored version, written into the document store (M4)
 Publish = Callable[[str, str, str], Any]
 
+_CODE = re.compile(r"(`+)(?:.+?)\1")
+
+
+def _as_text(text: str) -> str:
+    """A point is one line of the feedback schema's inline markdown: a finding that names
+    ``<shift_id>`` or ``![x](y)`` outside a code span stays text instead of becoming HTML or
+    an image, which the schema refuses (and the stage would never hear the finding)."""
+    out, at = [], 0
+    for m in _CODE.finditer(text):
+        out += [_plain(text[at:m.start()]), m.group(0)]
+        at = m.end()
+    return "".join(out + [_plain(text[at:])])
+
+
+def _plain(t: str) -> str:
+    return re.sub(r"!(?=\[)", r"\\!", re.sub(r"<(?=[A-Za-z/!?])", r"\\<", t))
+
 
 def render_feedback_md(stage: str, source: str, points: Iterable[Mapping[str, Any]],
                        origin: str | None = None) -> str:
@@ -35,7 +53,7 @@ def render_feedback_md(stage: str, source: str, points: Iterable[Mapping[str, An
     lines = [f"# Feedback on the {stage} stage", "", "## Stage", "", stage, "", "## From", "",
              source, "", "## Points", ""]
     for n, p in enumerate(points, 1):
-        text = " ".join(str(p["text"]).split())
+        text = _as_text(" ".join(str(p["text"]).split()))
         refs = [r for r in p.get("refs") or [] if r not in text]
         lines.append(f"- **P-{n}** {text}" + (f" (about {', '.join(refs)})" if refs else ""))
     if origin:

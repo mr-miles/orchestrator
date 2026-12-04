@@ -1,0 +1,47 @@
+{
+ "name": "clinic",
+ "mode": "draft_first",
+ "requester": "sam",
+ "goal": "Reduce missed appointments at our physio clinic by sending patients reminders",
+ "persona": {
+  "who": "Sam, practice manager at a 4-physio clinic. Not technical; the clinic uses a booking system called Cliniko.",
+  "style": "Precise, reads carefully, rejects recommendations that are slightly off.",
+  "facts": [
+   "About 12% of appointments are missed without notice; roughly 25 a week.",
+   "Reminders should go by SMS 48 hours before, and email as a fallback.",
+   "Patients should be able to cancel by replying, but not rebook by SMS: rebooking stays by phone.",
+   "Cliniko already holds patient mobile numbers and emails.",
+   "Out of scope: online rebooking, payments, marketing messages.",
+   "Must comply with UK GDPR; only send to patients who consented to reminders.",
+   "Success: missed appointments under 5% within three months."
+  ],
+  "unknowns": [
+   "which SMS provider to use",
+   "the budget per message"
+  ]
+ },
+ "repo": {
+  "README.md": "# clinic-reminders\n\nA small service the clinic runs nightly. It reads tomorrow's appointments from a Cliniko CSV export.\nSending is not built yet.\n",
+  "reminders/__init__.py": "",
+  "reminders/appointments.py": "\"\"\"Tomorrow's appointments from the Cliniko export.\"\"\"\nimport csv\nfrom datetime import date, timedelta\n\n\ndef due(path, today=None):\n    today = today or date.today()\n    target = (today + timedelta(days=1)).isoformat()\n    with open(path, newline=\"\") as f:\n        return [r for r in csv.DictReader(f) if r[\"date\"] == target]\n",
+  "reminders/send.py": "\"\"\"Sending reminders: not built yet.\"\"\"\n\n\ndef send(appointment):\n    raise NotImplementedError\n"
+ },
+ "script": [
+  {
+   "stage": "intent",
+   "action": "edit_during_turn",
+   "turn": 2,
+   "doc": "intent",
+   "section": "out_of_scope",
+   "delay_s": 10,
+   "hold_s": 25,
+   "content": "- Online rebooking\n- Taking payments\n- Marketing messages of any kind"
+  },
+  {
+   "stage": "requirements",
+   "action": "reject",
+   "signoff": "H-1",
+   "reason": "Nothing says we only send reminders to patients who consented. That's a legal requirement for us."
+  }
+ ]
+}

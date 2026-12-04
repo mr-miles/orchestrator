@@ -1,0 +1,47 @@
+{
+ "name": "rota",
+ "mode": "explore",
+ "requester": "dave",
+ "goal": "Our volunteers keep missing shifts and I spend hours on the phone sorting cover",
+ "persona": {
+  "who": "Dave, volunteer coordinator at a community food bank. Retired teacher, not technical, uses WhatsApp and a paper diary.",
+  "style": "Chatty but vague; often unsure about numbers; says 'not sure' when asked to decide things he hasn't thought about.",
+  "facts": [
+   "About 60 volunteers, 25 regulars; 3 shifts a day, Monday to Saturday.",
+   "Roughly 4 no-shows a week; he finds out on the morning.",
+   "He keeps the rota in a paper diary and a WhatsApp group of all volunteers.",
+   "Volunteers range from teenagers doing Duke of Edinburgh to people in their 80s; some have no smartphone.",
+   "He wants volunteers to swap shifts themselves and get a reminder the day before.",
+   "No budget for paid software beyond about £10 a month.",
+   "Success: he spends under an hour a week on cover instead of 5 hours.",
+   "The food bank already has a small Python script that prints the week's rota from a CSV file; a volunteer wrote it."
+  ],
+  "unknowns": [
+   "how many shifts are short-staffed exactly",
+   "whether trustees need reports",
+   "who else should be able to edit the rota"
+  ]
+ },
+ "repo": {
+  "README.md": "# foodbank-rota\n\nPrints the week's shifts from `rota.csv` (date, shift, volunteer).\n",
+  "rota.csv": "date,shift,volunteer\n2026-12-07,morning,Ann\n2026-12-07,afternoon,Bilal\n",
+  "rota/__init__.py": "",
+  "rota/week.py": "\"\"\"Print the week's rota.\"\"\"\nimport csv\nfrom collections import defaultdict\n\n\ndef week(path=\"rota.csv\"):\n    days = defaultdict(list)\n    with open(path, newline=\"\") as f:\n        for row in csv.DictReader(f):\n            days[row[\"date\"]].append(f'{row[\"shift\"]}: {row[\"volunteer\"]}')\n    for day in sorted(days):\n        print(day)\n        for line in days[day]:\n            print(\"  \" + line)\n\n\nif __name__ == \"__main__\":\n    week()\n"
+ },
+ "script": [
+  {
+   "stage": "intent",
+   "action": "comment",
+   "after_round": 2,
+   "doc": "intent",
+   "section": "who",
+   "text": "Don't forget the volunteers without smartphones, they matter most."
+  },
+  {
+   "stage": "intent",
+   "action": "reject",
+   "signoff": "H-0",
+   "reason": "The success measures don't say how we'd know I'm spending less time on the phone."
+  }
+ ]
+}

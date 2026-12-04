@@ -1,0 +1,51 @@
+{
+ "name": "invoice",
+ "mode": "explore",
+ "requester": "priya",
+ "goal": "I want to make invoice reconciliation less painful for our finance team",
+ "persona": {
+  "who": "Priya, finance operations lead at a 200-person wholesale company. Not technical; uses Xero and Excel daily.",
+  "style": "Busy, answers briefly, plain words. Trusts sensible recommendations but corrects anything wrong.",
+  "facts": [
+   "Month-end close takes 7 working days now; she wants 3, without overtime.",
+   "About 1,800 supplier invoices a month; around 15% have no matching purchase order.",
+   "Two accounts payable clerks and Priya do the matching by hand in Excel exports from Xero.",
+   "The worst part is chasing budget holders to approve invoices with no PO; it takes days.",
+   "About a third of suppliers send PDFs that are re-keyed by hand.",
+   "PDF reading/OCR is out of scope for now: IT said no new vendors this year.",
+   "Must keep working with Xero; no new finance system.",
+   "Success: close in 3 days, no-PO invoices resolved within 2 working days of arrival.",
+   "The financial controller, Tom, signs off the close."
+  ],
+  "unknowns": [
+   "exact cost of the current process in money",
+   "whether budget holders would use a new tool or prefer email"
+  ]
+ },
+ "repo": {
+  "README.md": "# ap-tools\n\nScripts the accounts payable team runs on Xero CSV exports.\n\n- `ap/match.py`: matches invoices to purchase orders by PO number and amount.\n",
+  "ap/__init__.py": "",
+  "ap/match.py": "\"\"\"Match supplier invoices (Xero export) to purchase orders (PO list export).\"\"\"\nimport csv\nimport sys\n\n\ndef load(path):\n    with open(path, newline=\"\") as f:\n        return list(csv.DictReader(f))\n\n\ndef match(invoices, pos):\n    by_po = {p[\"po_number\"]: p for p in pos}\n    matched, unmatched = [], []\n    for inv in invoices:\n        po = by_po.get(inv.get(\"po_number\", \"\"))\n        if po and abs(float(po[\"amount\"]) - float(inv[\"amount\"])) < 0.01:\n            matched.append(inv)\n        else:\n            unmatched.append(inv)\n    return matched, unmatched\n\n\nif __name__ == \"__main__\":\n    m, u = match(load(sys.argv[1]), load(sys.argv[2]))\n    print(f\"{len(m)} matched, {len(u)} unmatched\")\n",
+  "tests/test_match.py": "from ap.match import match\n\n\ndef test_match_by_po_and_amount():\n    m, u = match([{\"po_number\": \"1\", \"amount\": \"10\"}], [{\"po_number\": \"1\", \"amount\": \"10\"}])\n    assert len(m) == 1 and not u\n"
+ },
+ "script": [
+  {
+   "stage": "intent",
+   "action": "edit_during_turn",
+   "turn": 2,
+   "doc": "intent",
+   "section": "why",
+   "delay_s": 15,
+   "hold_s": 20,
+   "content": "Month-end close takes seven working days and the team works late every month. Most of that time goes on chasing approvals for invoices that have no purchase order."
+  },
+  {
+   "stage": "requirements",
+   "action": "comment",
+   "after_round": 1,
+   "doc": "requirements",
+   "section": "deferred",
+   "text": "Please don't defer the no-PO approvals: that's the whole point for us."
+  }
+ ]
+}

@@ -887,8 +887,11 @@ class SignedResolver:
     name (``specs/REQ-4``) found among the list pointer named by its first segment."""
 
     def __init__(self, pointers: Mapping[str, Any], read: Callable[[str, int], str],
-                 schema_of: Callable[[str], tuple[str, Any]]):
+                 schema_of: Callable[[str], tuple[str, Any]], nested: Resolver | None = None):
         self.pointers = pointers
+        # what a found document's own references resolve against (a layer of a
+        # LayeredResolver: the whole stack, not just this layer); default: itself
+        self.nested = nested
         self.read = read                # (path, version) -> content
         self.schema_of = schema_of      # path -> (format, MarkdownRules | None)
         self._cache: dict[str, Resolved | None] = {}
@@ -921,7 +924,7 @@ class SignedResolver:
             return None
         self._busy.add(doc)
         try:
-            out = resolved_from(self.read(*ref), *self.schema_of(ref[0]), resolver=self)
+            out = resolved_from(self.read(*ref), *self.schema_of(ref[0]), resolver=self.nested or self)
         finally:
             self._busy.discard(doc)
         self._cache[doc] = out

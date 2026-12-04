@@ -320,6 +320,30 @@ def test_signed_resolver_reads_only_signed_versions(tmp_path):
     assert rules("requirements").validate(REQS, resolver=signed) == []
 
 
+def test_a_runs_own_document_resolves_its_references_through_every_layer(tmp_path):
+    """A publish run's new delta spec cites the signed intent: checked for completeness inside
+    the layered resolver, its references must reach the signed layer (found in M7: every delta
+    spec looked unfinished, and the spec's publish was refused)."""
+    import sqlite3
+    import threading
+    store = DocStore(sqlite3.connect(tmp_path / "s.db", check_same_thread=False),
+                     threading.RLock(), REG)
+    store.write("c/intent.md", INTENT, author="a", role="explorer", resolver=MapResolver({}))
+    store.write("c/specs/REQ-1.md", REQ1, author="p", role="planner", resolver=intent_resolver())
+
+    def schema_of(path):
+        s = REG.get("delta-spec" if "/specs/" in path else Path(path).stem)
+        return s.fmt, s.rules
+    read = lambda p, v: store.read(p, v).content          # noqa: E731
+    signed = SignedResolver({"intent": "file:c/intent.md@1"}, read, schema_of)
+    own = SignedResolver({"specs": ["file:c/specs/REQ-1.md@1"]}, read, schema_of)
+    assert own.document("specs/REQ-1").complete is False          # alone: the intent is unknown
+    own = SignedResolver({"specs": ["file:c/specs/REQ-1.md@1"]}, read, schema_of)
+    layered = LayeredResolver(own, signed)
+    own.nested = layered
+    assert layered.document("specs/REQ-1").complete is True
+
+
 def test_layered_resolver_prefers_the_first_layer():
     a, b = Resolved(blocks=["REQ-1"]), Resolved(blocks=["REQ-2"])
     lr = LayeredResolver(MapResolver({"requirements": a}), MapResolver({"requirements": b,
