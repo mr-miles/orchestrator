@@ -1,0 +1,270 @@
+{
+  "change_id": "c_01JD8X",
+  "questions": [
+    {
+      "id": "Q-1",
+      "stage": "intent",
+      "title": "What goes wrong with invoices today?",
+      "body": "You said the ops lead spends month-end chasing invoices with no purchase order. Does anything else go wrong? Pick everything that happens.",
+      "kind": "multi_choice",
+      "options": [
+        {
+          "value": "missing_po",
+          "label": "Invoices with no matching purchase order"
+        },
+        {
+          "value": "amount",
+          "label": "Amounts that differ from the purchase order"
+        },
+        {
+          "value": "rekey",
+          "label": "Supplier PDFs typed in by hand"
+        },
+        {
+          "value": "late",
+          "label": "Invoices arriving after month-end"
+        }
+      ],
+      "allow_other": true,
+      "sections": [
+        {
+          "doc": "intent",
+          "section": "why",
+          "incorporated": true
+        },
+        {
+          "doc": "intent",
+          "section": "scenarios",
+          "incorporated": true
+        }
+      ],
+      "status": "settled",
+      "answer": {
+        "value": {
+          "values": [
+            "missing_po",
+            "amount",
+            "rekey"
+          ]
+        },
+        "agreed_with_recommendation": false,
+        "by": "user:miles",
+        "at": "2026-11-30T14:01:40Z"
+      },
+      "raised_by": {
+        "kind": "explorer"
+      },
+      "asked_at": "2026-11-30T14:00:02Z",
+      "settled_at": "2026-11-30T14:01:40Z"
+    },
+    {
+      "id": "Q-2",
+      "stage": "intent",
+      "title": "Who else deals with these invoices?",
+      "body": "Apart from the ops lead, who handles these invoices along the way, and what do they do with them?",
+      "kind": "free_text",
+      "sections": [
+        {
+          "doc": "intent",
+          "section": "who",
+          "incorporated": true
+        }
+      ],
+      "status": "settled",
+      "answer": {
+        "value": {
+          "text": "The AP clerks type them in. Budget holders get asked about the ones with no PO, usually at month-end."
+        },
+        "agreed_with_recommendation": false,
+        "by": "user:miles",
+        "at": "2026-11-30T14:02:05Z"
+      },
+      "raised_by": {
+        "kind": "explorer"
+      },
+      "asked_at": "2026-11-30T14:00:02Z",
+      "settled_at": "2026-11-30T14:02:05Z"
+    },
+    {
+      "id": "Q-3",
+      "stage": "intent",
+      "title": "How long does month-end take?",
+      "body": "How many working days does month-end take now, and how many would feel right once this is fixed?",
+      "kind": "form",
+      "fields": [
+        {
+          "key": "now",
+          "label": "Working days now",
+          "kind": "number",
+          "required": true
+        },
+        {
+          "key": "target",
+          "label": "Working days you'd like",
+          "kind": "number",
+          "required": true
+        }
+      ],
+      "sections": [
+        {
+          "doc": "intent",
+          "section": "why",
+          "incorporated": true
+        },
+        {
+          "doc": "intent",
+          "section": "outcomes",
+          "incorporated": true
+        }
+      ],
+      "status": "settled",
+      "answer": {
+        "value": {
+          "fields": {
+            "now": 5,
+            "target": 3
+          },
+          "note": "We do overtime most months. I want 3 days and no overtime."
+        },
+        "agreed_with_recommendation": false,
+        "by": "user:miles",
+        "at": "2026-11-30T14:02:30Z"
+      },
+      "raised_by": {
+        "kind": "explorer"
+      },
+      "asked_at": "2026-11-30T14:00:02Z",
+      "settled_at": "2026-11-30T14:02:30Z"
+    },
+    {
+      "id": "Q-4",
+      "stage": "intent",
+      "title": "Is reading supplier PDFs part of this change?",
+      "body": "You said supplier PDFs are typed in by hand. Should this change read them automatically, or leave that out?",
+      "kind": "confirm",
+      "depends_on": [
+        "Q-1"
+      ],
+      "sections": [
+        {
+          "doc": "intent",
+          "section": "in_scope",
+          "incorporated": true
+        },
+        {
+          "doc": "intent",
+          "section": "out_of_scope",
+          "incorporated": true
+        }
+      ],
+      "status": "settled",
+      "answer": {
+        "value": {
+          "value": "no",
+          "note": "maybe later"
+        },
+        "agreed_with_recommendation": false,
+        "by": "user:miles",
+        "at": "2026-11-30T14:06:10Z"
+      },
+      "raised_by": {
+        "kind": "explorer"
+      },
+      "asked_at": "2026-11-30T14:03:20Z",
+      "settled_at": "2026-11-30T14:06:10Z"
+    },
+    {
+      "id": "Q-5",
+      "stage": "intent",
+      "title": "What should happen when an invoice arrives?",
+      "body": "Think of the three cases you picked: an invoice that matches its purchase order, one with no purchase order, and one where the amount is different. What would you like to happen in each, as it arrives?",
+      "kind": "free_text",
+      "depends_on": [
+        "Q-1"
+      ],
+      "sections": [
+        {
+          "doc": "intent",
+          "section": "scenarios",
+          "incorporated": true
+        },
+        {
+          "doc": "intent",
+          "section": "outcomes",
+          "incorporated": true
+        },
+        {
+          "doc": "intent",
+          "section": "in_scope",
+          "incorporated": true
+        }
+      ],
+      "status": "settled",
+      "answer": {
+        "value": {
+          "text": "Ones that match should just be ticked off without anyone touching them. Ones with no PO should go to the budget holder the same day, not at month-end. If the amount's different I want to see both amounts."
+        },
+        "agreed_with_recommendation": false,
+        "by": "user:miles",
+        "at": "2026-11-30T14:07:45Z"
+      },
+      "raised_by": {
+        "kind": "explorer"
+      },
+      "asked_at": "2026-11-30T14:03:20Z",
+      "settled_at": "2026-11-30T14:07:45Z"
+    },
+    {
+      "id": "Q-6",
+      "stage": "intent",
+      "title": "Is month-end in 3 days, without overtime, the measure of success?",
+      "body": "You said you want month-end done in 3 working days with no overtime. Is that how you'll know this worked, or is there more to it?",
+      "kind": "confirm",
+      "recommendation": {
+        "answer": {
+          "value": "yes"
+        },
+        "why": "You said: \"I want 3 days and no overtime.\""
+      },
+      "depends_on": [
+        "Q-3"
+      ],
+      "sections": [
+        {
+          "doc": "intent",
+          "section": "success_measures",
+          "incorporated": true
+        }
+      ],
+      "status": "settled",
+      "answer": {
+        "value": {
+          "value": "yes",
+          "note": "for a full quarter, and nothing old turning up unmatched at month-end"
+        },
+        "agreed_with_recommendation": true,
+        "by": "user:miles",
+        "at": "2026-11-30T14:08:05Z"
+      },
+      "raised_by": {
+        "kind": "explorer"
+      },
+      "asked_at": "2026-11-30T14:03:20Z",
+      "settled_at": "2026-11-30T14:08:05Z"
+    },
+    {
+      "id": "Q-7",
+      "stage": "intent",
+      "title": "Is this the intent?",
+      "body": "Here's the intent as it stands:\n- Invoices are dealt with as they arrive: matched ones ticked off without anyone touching them, ones with no purchase order sent to the budget holder the same day, amount differences shown with both amounts.\n- Month-end in 3 working days, with no overtime, for a full quarter.\n- Nothing old turning up unmatched at month-end.\n- Reading supplier PDFs automatically is left out for now (maybe later).\nIs that right?",
+      "kind": "confirm",
+      "sections": [],
+      "status": "open",
+      "raised_by": {
+        "kind": "explorer",
+        "ref": "playback"
+      },
+      "asked_at": "2026-11-30T14:10:30Z"
+    }
+  ]
+}
