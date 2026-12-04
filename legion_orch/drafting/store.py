@@ -164,6 +164,8 @@ class DraftStore:
         self.focus_: dict[str, Focus] = {}                  # change -> the agent's focus
         self._rules: dict[str, MarkdownRules] = {}
         self.on_change: list[Callable[[str, list[dict]], None]] = []   # events (M5)
+        # what else blocks a stage's Finalise: the interview (M3), feedback (M4)
+        self.stage_extra: Callable[[str, str], list[dict]] | None = None
         with self.lock:
             self.conn.executescript(SCHEMA)
             self.conn.commit()
@@ -191,7 +193,7 @@ class DraftStore:
 
     def _doc(self, change: str, doc: str, *, deleted: bool = False) -> dict:
         row = self._q("SELECT record FROM draft_docs WHERE change=? AND doc=?", change, doc)
-        rec = json.loads(row[0][0]) if row else None
+        rec = json.loads(row[0][0]) | {"change": change} if row else None
         if rec is None or (rec.get("deleted_rev") is not None and not deleted):
             raise DraftError("unknown_doc", f"There is no document {doc!r} in this workspace.",
                              {"doc": doc})
@@ -199,7 +201,8 @@ class DraftStore:
 
     def _docs(self, change: str) -> list[dict]:
         rows = self._q("SELECT record FROM draft_docs WHERE change=? ORDER BY doc", change)
-        return [r for r in (json.loads(x[0]) for x in rows) if r.get("deleted_rev") is None]
+        return [r | {"change": change} for r in (json.loads(x[0]) for x in rows)
+                if r.get("deleted_rev") is None]
 
     def _sections(self, change: str, doc: str) -> dict[str, dict]:
         rows = self._q("SELECT key, record FROM draft_sections WHERE change=? AND doc=?", change, doc)
@@ -318,7 +321,8 @@ class DraftStore:
         name = self.doc_schemas(doc)
         sch = self.schemas.get(name)
         kind = "markdown" if sch.rules is not None else "json" if sch.fmt == "json" else "text"
-        tx.docs[doc] = {"doc": doc, "stage": stage, "schema": name, "schema_sha": sch.sha,
+        tx.docs[doc] = {"change": tx.change, "doc": doc, "stage": stage, "schema": name,
+                        "schema_sha": sch.sha,
                         "rules": sch.body if sch.rules is not None else None, "kind": kind,
                         "title": title or DEFAULT_TITLES.get(doc) or doc.rsplit("/", 1)[-1],
                         "blocks": [], "retired_ids": [],
@@ -424,6 +428,11 @@ class DraftStore:
     # ======================================================================= reading
     def _key(self, rec: dict, key: str) -> None:
         """Refuse a section key the document doesn't have."""
+        if rec["kind"] == "interview":
+            if not self._q("SELECT 1 FROM draft_sections WHERE change=? AND doc=? AND key=?",
+                           rec["change"], INTERVIEW, key):
+                raise DraftError("unknown_section", f"There is no question {key}.", {"section": key})
+            return
         if rec["kind"] != "markdown":
             if key != CONTENT:
                 raise DraftError("unknown_section", f"{rec['doc']} has one section, 'content'.",
@@ -438,6 +447,10 @@ class DraftStore:
                               "sections": self.keys(rec)})
 
     def keys(self, rec: dict) -> list[str]:
+        if rec["kind"] == "interview":
+            rows = self._q("SELECT key FROM draft_sections WHERE doc=? AND change=?", INTERVIEW,
+                           rec["change"])
+            return sorted((k for (k,) in rows), key=lambda k: int(k[2:]))
         if rec["kind"] != "markdown":
             return [CONTENT]
         return self.rules_of(rec).section_keys(b["id"] for b in rec["blocks"])
@@ -535,6 +548,13 @@ class DraftStore:
         issues, its status and its progress (06 § Validity, completeness and progress)."""
         rows = rows if rows is not None else self._sections(change, rec["doc"])
         vals = self._values(change, rec, rows)
+        if rec["kind"] == "interview":
+            qs = [json.loads(v) for v in vals.values()]
+            live = [q for q in qs if q["status"] != "withdrawn"]
+            done = sum(q["status"] in ("settled", "out_of_scope") for q in live)
+            return {"sections": {q["id"]: "done" if q["status"] != "open" else "open" for q in qs},
+                    "issues": [], "status": "done" if done == len(live) else "draft",
+                    "progress": round(done / len(live), 3) if live else 1.0}
         if rec["kind"] != "markdown":
             filled = bool(vals.get(CONTENT, "").strip())
             st = "done" if filled else "missing"
@@ -599,6 +619,7 @@ class DraftStore:
                 for i in st["issues"]:
                     if i["code"] != "required_empty":
                         issues.append({"doc": rec["doc"]} | i | {"message": f"{name}: {i['message']}"})
+            extra = extra or self.stage_extra
             if extra is not None:
                 issues += extra(change, stage)
             return {"valid": not any(i["code"] == "schema_changed" for i in issues),

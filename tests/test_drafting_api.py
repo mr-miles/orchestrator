@@ -13,7 +13,7 @@ from drafting_fixtures import REG, ROOT
 from engine_harness import Flow, scenario
 from starlette.testclient import TestClient
 
-from legion_orch.drafting import DraftStore
+from legion_orch.drafting import DraftStore, Interview
 from legion_orch.drafting.descriptions import DESCRIPTIONS
 from legion_orch.drafting.mcp import DRAFTING_TOOLS, SERVED, build_drafting_mcp
 from legion_orch.server.web import build_app, build_mcp_app
@@ -31,7 +31,7 @@ def mcp_client(tmp_path: Path):
 
     def caller(req):
         return TOKENS.get(req.headers.get("authorization", "").removeprefix("Bearer "))
-    app = build_drafting_mcp(store, caller).streamable_http_app(
+    app = build_drafting_mcp(store, caller, interview=Interview(store)).streamable_http_app(
         streamable_http_path="/drafting/mcp", stateless_http=True, json_response=True)
     return store, app
 
@@ -114,6 +114,7 @@ def drafts_for(f: Flow) -> DraftStore:
     """The flow's controller with drafts over the drafting schemas (not in assets until M4)."""
     f.ctl.drafts = DraftStore(sqlite3.connect(f.tmp / "drafts.db", check_same_thread=False),
                               threading.RLock(), REG)
+    f.ctl.interview = Interview(f.ctl.drafts)
     f.ctl.drafts.create_workspace(f.ce.cid)
     f.ctl.drafts.open_stage(f.ce.cid, "intent", "explore")
     return f.ctl.drafts
@@ -176,3 +177,91 @@ async def test_the_agent_listener_serves_both_mcp_endpoints(f: Flow):
     app = await build_mcp_app(f.ctl)
     paths = {r.path for r in app.routes}
     assert {"/mcp", "/drafting/mcp"} <= paths
+
+
+def test_the_agent_interviews_through_the_tools(tmp_path):
+    store, app = mcp_client(tmp_path)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as c:
+        out = tool(c, "questions_ask", questions=[
+            {"title": "Who closes the month?", "body": "Who runs month-end today?",
+             "kind": "free_text", "sections": [{"doc": "intent", "section": "who"}]}])
+        assert out["ids"] == ["Q-1"]
+        assert tool(c, "draft_overview")["open_questions"] == 1
+        assert tool(c, "question_revise", id="Q-1", changes={"title": "Who runs month-end?"})["ok"]
+        assert tool(c, "question_link", id="Q-1", sections=[{"doc": "intent", "section": "why"}])["ok"]
+        got = tool(c, "interview_read", status="open")["questions"]
+        assert got[0]["title"] == "Who runs month-end?" and len(got[0]["sections"]) == 2
+        refused = tool(c, "question_incorporated", id="Q-1",
+                       sections=[{"doc": "intent", "section": "who"}])
+        assert refused["error"]["code"] == "question_open"
+        many = tool(c, "questions_ask", questions=[{"title": "x", "body": "y", "kind": "free_text"}] * 6)
+        assert many["error"]["code"] == "too_many"
+        assert tool(c, "question_withdraw", id="Q-1", reason="Covered by the goal.")["ok"]
+
+
+@scenario()
+async def test_rest_answers_and_wake_triggers(f: Flow):
+    from legion_orch.drafting import Actor
+    drafts_for(f)
+    iv = f.ctl.interview
+    agent = Actor.agent("explorer", "explore")
+    iv.ask(agent, f.ce.cid, [
+        {"title": "Who?", "body": "b", "kind": "confirm", "sections": [],
+         "recommendation": {"answer": {"value": "yes"}, "why": "You said so."}},
+        {"title": "Why?", "body": "b", "kind": "free_text", "sections": []}])
+    woken = []
+
+    app = build_app(f.ctl)
+    base = f"/api/changes/{f.ce.cid}/drafts"
+    who = {"approver": "sam", "client_id": "tab-1"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://op") as c:
+        qs = {q["id"]: q for q in (await c.get(f"{base}/interview")).json()["questions"]}
+        r = await c.post(f"{base}/interview/Q-1/agree", json=who | {"if_hash": "stale"})
+        assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
+        r = await c.post(f"{base}/interview/Q-1/agree", json=who | {"if_hash": qs["Q-1"]["hash"]})
+        assert r.status_code == 200
+        r = await c.post(f"{base}/interview/Q-2/answer",
+                         json=who | {"answer": {"text": "Because."}, "if_hash": qs["Q-2"]["hash"]})
+        assert r.status_code == 200
+        assert (await c.post(f"{base}/interview/done-for-now", json=who)).status_code == 200
+        r = await c.post(f"{base}/interview/Q-9/agree", json=who | {"if_hash": "x"})
+        assert r.status_code == 404
+    got = {q["id"]: q for q in iv.read(f.ce.cid)["questions"]}
+    assert got["Q-1"]["answer"]["agreed_with_recommendation"] and got["Q-2"]["status"] == "settled"
+    assert woken == []
+
+
+def test_answers_and_leaving_feed_the_wake_scheduler(tmp_path):
+    from starlette.applications import Starlette
+    from starlette.responses import JSONResponse
+
+    from legion_orch.drafting import Actor, DraftError
+    from legion_orch.drafting.web import drafting_routes
+
+    store, _ = mcp_client(tmp_path)
+    iv = Interview(store)
+    iv.ask(Actor.agent("explorer", "explore"), C,
+           [{"title": "Why?", "body": "b", "kind": "free_text", "sections": []}])
+
+    def api(write: bool = False):           # the operator app's api(), minus the token check
+        def deco(fn):
+            async def endpoint(request):
+                try:
+                    data = await (fn(request, await request.json()) if write else fn(request))
+                except DraftError as e:
+                    return JSONResponse(e.to_dict(), status_code=400)
+                return JSONResponse(data)
+            return endpoint
+        return deco
+
+    woken = []
+    app = Starlette(routes=drafting_routes(store, api, iv, on_wake=lambda *a: woken.append(a)))
+    with TestClient(app) as c:
+        qh = iv.questions(C)["Q-1"]["hash"]
+        base = f"/api/changes/{C}/drafts/interview"
+        assert c.post(f"{base}/Q-1/answer", json={"answer": {"text": "Because."}, "if_hash": qh,
+                                                  "approver": "sam"}).status_code == 200
+        c.post(f"{base}/leave", json={"client_id": "t"})
+        c.post(f"{base}/done-for-now", json={})
+    assert woken == [(C, "intent", "answer", "Q-1"), (C, "intent", "leave", None),
+                     (C, "intent", "done_for_now", None)]
