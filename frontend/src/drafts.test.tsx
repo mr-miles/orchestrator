@@ -270,7 +270,10 @@ describe('the linked chain', () => {
     } catch {
       const main = document.querySelector('main') ?? document.body
       console.log('DEBUG MAIN TEXT >>>', main.textContent?.slice(0, 3000))
-      console.log('DEBUG HEADINGS >>>', [...document.querySelectorAll('h1,h2,h3,h4')].map((h) => h.textContent).join(' | '))
+      console.log(
+        'DEBUG HEADINGS >>>',
+        [...document.querySelectorAll('h1,h2,h3,h4')].map((h) => h.textContent).join(' | '),
+      )
       console.log('DEBUG CALLS >>>', calls.map((c) => c.method + ' ' + c.url).join('\n'))
     }
     expect(await screen.findByRole('heading', { name: /REQ-1/ })).toBeTruthy()
