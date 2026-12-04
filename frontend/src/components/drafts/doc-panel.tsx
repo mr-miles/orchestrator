@@ -219,7 +219,7 @@ function useBacklinks(doc: string, rev: number | undefined): Record<string, Back
     let live = true
     const t = setTimeout(() => {
       api.backlinks(doc).then(
-        (r) => live && setLinks({ doc, links: r.backlinks }),
+        (r) => live && setLinks({ doc, links: r.backlinks ?? NO_LINKS }),
         () => undefined,
       )
     }, 300)
