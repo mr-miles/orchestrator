@@ -9,8 +9,8 @@ ticket-scoped token as `/mcp`. Legion's own tools (`docs_*`, `report`, `progress
 The browser uses the **same operations** over REST (11), with `actor.kind = "user"`. One write
 path for both actors.
 
-v1 is MCP only. A thin CLI over the same API, taking long content from files, is added only if
-scripted test sessions show the agent struggling with long content or escaping (Q63).
+MCP only (Q63, decided after the M7 sessions showed no transport trouble): no CLI with file
+input.
 
 ## Conventions
 

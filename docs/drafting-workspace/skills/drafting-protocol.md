@@ -84,6 +84,9 @@ The document is usually open on their screen. A tool call shows nothing until it
 - After a batch of changes the person should notice, one `activity_post( text )` line in plain
   words ("Wrote Scenarios from your answers; two questions left on Success measures"). Change
   records already produce most activity lines; post only what they can't express.
+- Write the characters themselves: `<`, `&`, quotes. Never HTML entities (`&lt;`, `&amp;`) and
+  never escaping the person would see. Put markup, tags, code and paths you talk about in a code
+  span (`` `<b>` ``); outside one, markdown renders `&lt;` as `<`.
 
 ### 3. Interviewing — the grilling method, in this workspace
 

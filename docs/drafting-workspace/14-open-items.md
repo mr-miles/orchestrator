@@ -91,7 +91,7 @@ scenario, e2e and acceptance). Where the build had to differ from this spec, it 
 
 M7 (scripted agent sessions) is built and has run (15 § Results). It is **not accepted**: two
 of five sessions completed, and clinic scored 3 on `no_assumptions` and `facts_kept`. The six bugs
-it found are fixed. The Q63 outcome waits on the owner's call about one escaping case. The
+it found are fixed. Q63 is decided: MCP only. The
 interview harness has not been re-run against the round-2 skill or this review's additions.
 
 | # | Where | What the build does | Why |
@@ -113,7 +113,6 @@ interview harness has not been re-run against the round-2 skill or this review's
 ## Later versions
 
 - Research sub-agents with read-only web access and a Research document (Q41).
-- A CLI with file input for the agent, if the scripted sessions call for it (Q63).
 - Authenticated identity, a real H-0 control, and more than one human per workspace with
   per-viewer presence (Q6, R2).
 - A graph view of the intent → requirements → delta specs chain.

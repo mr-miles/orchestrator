@@ -62,7 +62,7 @@ stage finds a problem, the stage comes back to them with the feedback, and the a
 - Hand-editing JSON documents (`risk`, `oracle`, `environment`, `tickets`); they are read-only
   with comments (Q59).
 - A raw markdown editing mode (Q8).
-- A CLI for the agent, unless testing shows it's needed (Q63).
+- A CLI for the agent (Q63: the scripted sessions showed it isn't needed).
 
 ## Success looks like
 

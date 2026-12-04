@@ -93,8 +93,9 @@ reasons dropped from requirement notes, and new behaviour added without asking.
 The one artefact is the agent *describing* HTML escaping in prose, without a code span.
 Markdown renders the entities as `<` and `&`, so the sentence reads wrongly. The content
 arrived exactly as the agent wrote it, so a CLI with file input would not have changed it.
-**Q63 stays open until the owner decides whether this case counts.** The recommendation is "MCP
-only", with the drafting skill telling agents to put markup they talk about in code spans.
+**Decided (4 Dec 2026): it doesn't count; Q63 is "MCP only"** (00). The drafting skill (§ 2)
+now tells agents to write characters rather than entities and to put markup they talk about in
+code spans.
 
 ### Bugs found and fixed (in Legion and the drafting component)
 
