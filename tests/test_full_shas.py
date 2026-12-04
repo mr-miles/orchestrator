@@ -21,7 +21,8 @@ async def _hub(tmp_path, commits: int = 1) -> tuple[GitRemote, list[str]]:
     hub = GitRemote(tmp_path / "git", "app", None, "main")
     first = await hub.sync()
     stream = "".join(
-        f"commit refs/heads/main\ncommitter t <t@t> {1700000000 + i} +0000\ndata 4\nc{i:03d}\n"
+        f"commit refs/heads/main\ncommitter t <t@t> {1700000000 + i} +0000\n"
+        f"data {len(f'c{i:03d}')}\nc{i:03d}\n"
         + (f"from {first}\n" if i == 0 else "") + "\n" for i in range(commits))
     subprocess.run(["git", "fast-import", "--quiet"], cwd=hub.repo, input=stream, text=True,
                    check=True)
