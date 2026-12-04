@@ -52,8 +52,13 @@ async def test_an_unknown_or_malformed_sha_is_refused_with_what_to_give(tmp_path
 
 
 async def test_an_ambiguous_abbreviation_is_refused_naming_the_commits(tmp_path):
-    hub, shas = await _hub(tmp_path, 600)                 # 4-hex prefixes collide by now
-    prefix, n = Counter(s[:4] for s in shas).most_common(1)[0]
+    # 4-hex prefixes collide by 600 commits only ~94 % of the time (the first commit's sha
+    # varies): more commits until two share one
+    for commits in (600, 1500, 4000):
+        hub, shas = await _hub(tmp_path / str(commits), commits)
+        prefix, n = Counter(s[:4] for s in shas).most_common(1)[0]
+        if n >= 2:
+            break
     assert n >= 2, "no colliding prefix: add commits"
     with pytest.raises(ShaError, match=f"{prefix} is ambiguous") as e:
         await hub.expand_commit(prefix)
