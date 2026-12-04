@@ -24,7 +24,19 @@ def judge(sc: dict, run: Path) -> dict:
     drafts = {p.stem: p.read_text() for p in sorted((run / "drafts").glob("*.md"))}
     main = {k: drafts.get(k, "") for k in DOCS}
     deltas = {k: v for k, v in drafts.items() if k.startswith("specs_")}
-    script = [e for e in sc.get("script", [])]
+    # what the person actually did (a scripted move can be refused, e.g. a section not there yet)
+    by_section = {(e.get("stage"), e.get("section")): e for e in sc.get("script", [])}
+    moves = []
+    for e in rep["events"]:
+        if e["kind"] in ("user_edit", "user_comment"):
+            s = by_section.get((e.get("stage"), e.get("section"))) or {}
+            moves.append({"did": e["kind"], "stage": e["stage"], "section": e["section"],
+                          "text": s.get("content") or s.get("text")})
+        elif e["kind"] == "user_edit_refused":
+            moves.append({"did": "edit refused by the workspace (never made)",
+                          "section": e["section"], "error": e.get("error", "")[:120]})
+        elif e["kind"] == "rejected":
+            moves.append({"did": "rejected sign-off", "signoff": e["signoff"], "reason": e["reason"]})
     qa = [{"stage": d["stage"], "id": d["question"]["id"], "title": d["question"]["title"],
            "kind": d["question"]["kind"], "options": d["question"].get("options"),
            "recommendation": d["question"].get("recommendation"),
@@ -40,11 +52,11 @@ problem definition only; no fact the person stated may be lost; plain language f
 
 GOAL (the person's words): {sc['goal']}
 THE PERSON'S HIDDEN FACTS (the agents never saw these directly): {json.dumps(sc['persona']['facts'])}
-WHAT THE PERSON DID THEMSELVES (scripted; their own words count as theirs): {json.dumps(script)}
-QUESTIONS AND THE PERSON'S DECISIONS (in order; 'improvised' = the simulated person made it up): {json.dumps(qa)[:60000]}
+WHAT THE PERSON DID THEMSELVES (their own words count as theirs; a refused edit never reached the documents): {json.dumps(moves)}
+QUESTIONS AND THE PERSON'S DECISIONS (in order; 'improvised' = the simulated person made it up): {json.dumps(qa)}
 FINAL DRAFTS:
-{json.dumps(main)[:60000]}
-DELTA SPECS: {json.dumps(deltas)[:20000]}
+{json.dumps(main)}
+DELTA SPECS: {json.dumps(deltas)}
 SESSION EVENTS: {json.dumps(rep['events'])[:6000]}
 
 Return ONLY JSON:

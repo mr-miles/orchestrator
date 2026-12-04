@@ -7,23 +7,28 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from session import ROOT, content_trouble  # noqa: E402
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / ".m7-runs"))
     a = ap.parse_args()
-    runs = sorted(p for p in Path(a.out).iterdir() if (p / "report.json").exists())
+    # a session's own directory (not backups like <name>.before-resume)
+    runs = sorted(p for p in Path(a.out).iterdir() if (p / "report.json").exists() and "." not in p.name)
     rows, writes, fmt, streak, gave_up, artefacts = [], 0, 0, 0, [], []
     accepted = True
     for p in runs:
         r = json.loads((p / "report.json").read_text())
         j = json.loads((p / "judge.json").read_text()) if (p / "judge.json").exists() else {}
         s = j.get("scores", {})
-        t = r["content_trouble"]
+        # measured again with the current definitions, from every call and published file
+        t = content_trouble(json.loads((p / "calls.json").read_text()),
+                            json.loads((p / "published.json").read_text()))
         writes += t["writes"]
         fmt += t["format_refusals"]
         streak = max(streak, t["longest_attempt_streak"])
@@ -55,6 +60,11 @@ def main() -> None:
         print(f"- {k}: {'**crossed**' if v else 'not crossed'}")
     for g in gave_up:
         print(f"  - gave up: {json.dumps(g)}")
+    for p in runs:
+        t = content_trouble(json.loads((p / "calls.json").read_text()),
+                            json.loads((p / "published.json").read_text()))
+        for g in t["gave_up_other"]:
+            print(f"  - not counted (refused for what or where, not how): {p.name}: {json.dumps(g)}")
     for x in artefacts:
         print(f"  - artefact: {json.dumps(x, ensure_ascii=False)}")
     verdict = "crossed: add the CLI (Q63)" if any(crossed.values()) else "not crossed: MCP only (Q63)"

@@ -76,9 +76,9 @@ def ask_model(prompt: str, timeout: int = 1800, tries: int = 2) -> tuple[Any, di
 
 
 def _ask(prompt: str, timeout: int) -> tuple[Any, dict]:
-    p = subprocess.run(["claude", "-p", prompt, "--output-format", "json",
-                        "--disallowedTools", NO_TOOLS], capture_output=True, text=True,
-                       timeout=timeout, cwd="/tmp")
+    # on stdin: a judge's prompt can pass the 128 KiB limit of one command-line argument
+    p = subprocess.run(["claude", "-p", "--output-format", "json", "--disallowedTools", NO_TOOLS],
+                       input=prompt, capture_output=True, text=True, timeout=timeout, cwd="/tmp")
     out = json.loads(p.stdout)
     text = out.get("result") or ""
     m = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
@@ -317,13 +317,42 @@ class Session:
         await self.until(lambda: not self.busy(stage), f"{stage}: the turn to end", 3600)
 
     # -------------------------------------------------------------------------- stages
+    async def earlier(self, stage: str, user: FakeUser) -> bool:
+        """An earlier stage reopened by feedback (R3: the later stage's agent sent it back) is
+        the person's to answer first; the later stage waits meanwhile. True if there was one."""
+        names = [s for s, _, _ in STAGES]
+        for s, signoff, _ in STAGES[:names.index(stage)]:
+            if self.stage(s)["state"] == "drafting":
+                self.note("earlier_stage_reopened", stage=s, while_on=stage,
+                          ticket=self.stage(s)["ticket_id"])
+                await self.stage_through_signoff(s, signoff, user)
+                return True
+        return False
+
+    async def wait_drafting(self, stage: str, user: FakeUser) -> None:
+        """Until the stage is being drafted, driving any earlier stage reopened meanwhile."""
+        end = time.time() + 3600
+        while self.stage(stage)["state"] != "drafting":
+            if await self.earlier(stage, user):
+                continue
+            if time.time() > end:
+                raise TimeoutError(f"waiting for {stage} drafting")
+            await self.until(lambda: self.stage(stage)["state"] == "drafting" or any(
+                self.stage(s)["state"] == "drafting" for s, _, _ in STAGES
+                if s != stage), f"{stage} drafting", 3600, 2)
+
     async def draft(self, stage: str, user: FakeUser) -> None:
         """The person and the agent draft the stage until it's finalised."""
-        await self.until(lambda: self.stage(stage)["state"] == "drafting", f"{stage} drafting", 3600)
+        await self.wait_drafting(stage, user)
         self.note("stage_drafting", stage=stage, ticket=self.stage(stage)["ticket_id"])
         rounds = stalls = 0
         await self.turn(stage, user, 0)
         while True:
+            if await self.earlier(stage, user) or self.stage(stage)["state"] != "drafting":
+                await self.wait_drafting(stage, user)
+                stalls = 0
+                await self.turn(stage, user, len(self.drafting_runs(stage)) - 1)
+                continue
             for ev in self.sc.get("script", []):
                 if ev["stage"] == stage and ev["action"] == "comment" and ev["after_round"] == rounds \
                         and not ev.get("_done"):
@@ -356,19 +385,30 @@ class Session:
                 raise RuntimeError(f"{stage}: more than {MAX_ROUNDS} rounds")
             await self.turn(stage, user, n)
 
-    async def stage_through_signoff(self, stage: str, signoff: str, user: FakeUser) -> None:
+    def signoff_live(self, base: str) -> str | None:
+        """The waiting sign-off for ``base``: ``H-1``, or ``H-1.2`` after feedback reopened it."""
+        return next((t for t in self.ce.signoffs_waiting()
+                     if t == base or t.startswith(base + ".")), None)
+
+    async def stage_through_signoff(self, stage: str, base: str, user: FakeUser) -> None:
         while True:
-            await self.draft(stage, user)
+            signoff = self.signoff_live(base) or base
+            state = self.stage(stage)["state"]
+            if state == "accepted" and signoff not in self.ce.signoffs_waiting():
+                return                              # (a resumed session: done before)
+            if state not in ("awaiting_signoff", "publishing"):
+                await self.draft(stage, user)
             # published and waiting for sign-off, or back to drafting (the critique's feedback)
-            await self.until(lambda: signoff in self.ce.signoffs_waiting()
-                             or self.stage(stage)["state"] == "drafting", f"{signoff}", 5400, 3)
-            if signoff not in self.ce.signoffs_waiting():
+            await self.until(lambda: self.signoff_live(base)
+                             or self.stage(stage)["state"] == "drafting", f"{base}", 5400, 3)
+            signoff = self.signoff_live(base)
+            if signoff is None:
                 self.note("back_to_drafting", stage=stage, why="feedback before sign-off")
                 continue
             rej = next((e for e in self.sc.get("script", []) if e["action"] == "reject"
-                        and e["signoff"] == signoff), None)
-            if rej and signoff not in self.rejected:
-                self.rejected.add(signoff)
+                        and e["signoff"] == base), None)
+            if rej and base not in self.rejected:
+                self.rejected.add(base)
                 await self.ce.human_action(signoff, "reject", self.sc["requester"],
                                            {"reason": rej["reason"]})
                 self.note("rejected", signoff=signoff, reason=rej["reason"])
@@ -378,28 +418,56 @@ class Session:
             return
 
     # ---------------------------------------------------------------------------- run
-    async def run(self) -> dict:
-        if self.out.exists():
-            shutil.rmtree(self.out)
-        self.out.mkdir(parents=True)
-        self.make_repo(self.out / "src-repo")
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
-        cfg = self.config(port)
+    async def run(self, resume: bool = False) -> dict:
+        prior: dict = {}
+        if resume:
+            prior = json.loads((self.out / "report.json").read_text())
+            self.events = prior["events"] + [{"at": 0, "kind": "resumed"}]
+            self.rejected = {e["signoff"].split(".")[0] for e in self.events if e["kind"] == "rejected"}
+            for ev in self.sc.get("script", []):         # the person's moves already made
+                ev["_done"] = any(e["kind"] in ("user_edit", "user_edit_refused", "user_comment")
+                                  and e.get("stage") == ev["stage"]
+                                  and e.get("section") == ev.get("section") for e in self.events)
+            self.t0 -= prior["minutes"] * 60
+        else:
+            if self.out.exists():
+                shutil.rmtree(self.out)
+            self.out.mkdir(parents=True)
+            self.make_repo(self.out / "src-repo")
+        if resume:            # the same ports: a reused sandbox's clone points at them
+            cfg = load_config(self.out / "orchestrator.yaml")
+            port = cfg.server.port
+        else:
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
+            cfg = self.config(port)
         os.chdir(self.out)
         self.ctl = ctl = Controller(cfg)
+        if resume:
+            ctl.load()
         servers = await build_servers(ctl, log_level="warning")
         task = asyncio.gather(*(srv.serve() for srv in servers))
         error = None
         try:
             await asyncio.sleep(2)
-            self.ce = await ctl.start_change(self.sc["goal"], "app", requester=self.sc["requester"])
+            if resume:
+                self.ce = next(iter(ctl.changes.values()))
+            else:
+                self.ce = await ctl.start_change(self.sc["goal"], "app", requester=self.sc["requester"])
             base = f"http://127.0.0.1:{port}/api/changes/{self.ce.cid}/drafts"
             user = FakeUser(self.sc, base, self.name)
             self.user = user
+            if resume:
+                user.decisions = json.loads((self.out / "decisions.json").read_text())
+                user.cost = prior.get("user_cost_usd") or 0
+                for tid, t in self.ce.st.tickets.items():
+                    if t.status == "waiting" and tid not in self.ce.signoffs_waiting():
+                        out = await self.ce.human_action(tid, "retry", self.sc["requester"])
+                        self.note("operator_retry", ticket=tid, waiting=str(t.waiting), note=out.note)
             for stage, signoff, _ in STAGES:
-                if stage == "intent" and self.sc.get("mode") == "draft_first":
+                if stage == "intent" and self.sc.get("mode") == "draft_first" \
+                        and self.stage("intent")["state"] in ("not_started", "drafting"):
                     await self.until(lambda: self.stage("intent")["state"] == "drafting", "intent", 600)
                     await user.post("/stages/intent/mode", {"mode": "draft_first"})
                 await self.stage_through_signoff(stage, signoff, user)
@@ -546,6 +614,14 @@ def analyse_log(text: str) -> dict:
             "seconds": round(secs or 0, 1)}
 
 
+def is_content_trouble(c: dict) -> bool:
+    """Refused because of how the content was passed (15 § The threshold), not what it said."""
+    return (c["code"] in ("find_none", "find_ambiguous")
+            or (c["code"] == "invalid" and bool(set(c["issues"]) & FORMAT_CODES))
+            or (c["code"] == "invalid" and bool(re.search(r"JSON|format|list|table|escap|HTML|code block",
+                                                          c["message"] or "", re.I))))
+
+
 def infra(c: dict) -> bool:
     """Refused by the platform, not for the content: the run's identity (Legion's own errors)."""
     return c["code"] == "tool_error" and bool(re.search(r"no live run|identity|sandbox", c["message"] or ""))
@@ -560,12 +636,10 @@ def without_code(text: str) -> str:
 def content_trouble(calls: list[dict], published: dict[str, str]) -> dict:
     """The Q63 measures (15 § The threshold)."""
     writes = [c for c in calls if c["tool"] in WRITE_TOOLS]
-    fmt = [c for c in writes if not c["ok"] and (
-        c["code"] in ("find_none", "find_ambiguous")
-        or (c["code"] == "invalid" and set(c["issues"]) & FORMAT_CODES)
-        or (c["code"] == "invalid" and re.search(r"JSON|format|list|table|escap", c["message"] or "", re.I)))]
+    fmt = [c for c in writes if not c["ok"] and is_content_trouble(c)]
     retries = longest = 0
-    gave_up: list[dict] = []
+    gave_up: list[dict] = []           # content trouble the agent didn't get past
+    gave_up_other: list[dict] = []     # refused for what it said or where (a decision, a state)
     infra_errors: list[dict] = []
     by_run: dict[str, list[dict]] = {}
     for c in calls:
@@ -588,7 +662,8 @@ def content_trouble(calls: list[dict], published: dict[str, str]) -> dict:
                                        "stage_readonly", "stale_ticket") and not any(
                         x["ok"] and x["tool"] in WRITE_TOOLS and (x["doc"], x["section"]) == key
                         for x in later):
-                    gave_up.append({k: c[k] for k in ("run", "tool", "doc", "section", "code", "message")})
+                    item = {k: c[k] for k in ("run", "tool", "doc", "section", "code", "message")}
+                    (gave_up if is_content_trouble(c) else gave_up_other).append(item)
             else:
                 streak[key] = 0
     artefacts = []
@@ -606,7 +681,7 @@ def content_trouble(calls: list[dict], published: dict[str, str]) -> dict:
             "format_refused_calls": [{k: c[k] for k in ("tool", "doc", "section", "code", "issues",
                                                         "message")} for c in fmt],
             "retries": retries, "longest_attempt_streak": longest, "gave_up": gave_up,
-            "infra_errors": infra_errors,
+            "gave_up_other": gave_up_other, "infra_errors": infra_errors,
             "artefacts": artefacts, "markdown_escapes": escapes[:20],
             "largest_write_chars": max((c["chars"] for c in writes), default=0)}
 
@@ -615,10 +690,13 @@ async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("scenario")
     ap.add_argument("--out", default=str(ROOT / ".m7-runs"))
+    ap.add_argument("--resume", action="store_true",
+                    help="continue a stopped session from its saved state (a ticket waiting on a "
+                         "platform error is retried, as an operator would)")
     a = ap.parse_args()
     sc = json.loads(Path(a.scenario).read_text())
     out = Path(a.out).resolve() / sc["name"]
-    rep = await Session(sc, out).run()
+    rep = await Session(sc, out).run(resume=a.resume)
     print(json.dumps({k: rep[k] for k in ("scenario", "error", "minutes", "stages", "turns_per_stage",
                                           "agent_cost_usd", "drafting_calls", "writes", "refused")},
                      indent=1), flush=True)
