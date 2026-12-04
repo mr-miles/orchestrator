@@ -45,6 +45,7 @@ import { useDrafts, type Place } from './context'
 import { ChangesBar, RemovedStubs } from './highlights'
 import { DiffText, HistoryButton, HistorySheet } from './history-panel'
 import { useHighlights } from './use-highlights'
+import { getSchema } from './schema-cache'
 import { Progress } from './progress'
 import { RefList, Rendered, UsedBy } from './rendered'
 import { SectionEditor } from './section-editor'
@@ -231,18 +232,6 @@ function useBacklinks(doc: string, rev: number | undefined): Record<string, Back
   return links?.doc === doc ? links.links : NO_LINKS
 }
 const NO_LINKS: Record<string, Backlink[]> = {}
-
-const schemaCache = new Map<string, Promise<Rules>>()
-function getSchema(api: ReturnType<typeof useDrafts>['api'], doc: string): Promise<Rules> {
-  const key = `${api.base}:${doc.startsWith('specs/') ? 'specs/' : doc}`
-  let p = schemaCache.get(key)
-  if (!p) {
-    p = api.schemaOf(doc).then((r) => r.rules as Rules)
-    schemaCache.set(key, p)
-    p.catch(() => schemaCache.delete(key))
-  }
-  return p
-}
 
 function summaryOf(view: DocView, rules: Rules | null): string {
   const required = view.sections.filter(
