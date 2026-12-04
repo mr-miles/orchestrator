@@ -90,7 +90,7 @@ scenario, e2e and acceptance). Where the build had to differ from this spec, it 
 | B-26 | 09 | "Used by" backlinks (deferred by B-18) are built: an intent item lists the requirements citing it, a requirement links its delta spec; acceptance criteria appear wherever a schema field references scenarios with `item_ref` | computed from `item_ref` fields, so every schema gets them |
 
 M7 (scripted agent sessions) is built and has run (15 § Results). It is **not accepted**: two
-of five sessions completed, and clinic scored 3 on `no_assumptions` and `facts_kept`. The six bugs
+of five sessions completed, and clinic scored 3 on `no_assumptions` and `facts_kept`. The bugs
 it found are fixed. Q63 is decided: MCP only. The
 interview harness has not been re-run against the round-2 skill or this review's additions.
 

@@ -55,7 +55,7 @@ are at least 4 in every session, and the threshold isn't crossed.
 
 Five scenarios (`invoice`, `rota`, `clinic`, `garden`, `returns`), two attempts. Attempt 1
 found three Legion bugs and stopped every session; attempt 2 ran on the fixed code, and its
-resumes found three more. Two sessions ran through H-E1; three stopped in the spec stage, each
+resumes found three more (and one in the harness). Two sessions ran through H-E1; three stopped in the spec stage, each
 on a Legion bug that is now fixed. The tables are `scripts/drafting_sessions/report.py` over
 attempt 2 (`.m7-runs/`, not committed).
 
@@ -113,13 +113,17 @@ code spans.
 6. Finalise answered 500 when the stage's ticket wasn't drafting; it now answers
    `stage_readonly`.
 
-**Not yet investigated:** every call to the resolver agent for a blocked ticket failed in local-
-runner mode, with a 401 from the token endpoint or a refused connection.
+7. Every call to the resolver agent failed in the resumed sessions, with a 401 from the token
+   endpoint or a refused connection. The harness had loaded the controller before its start-up
+   loaded it again, so two engines served each change. The stale one asked the resolver in
+   sandboxes the controller didn't know, and wrote stale run records over the live ones.
+   `Controller.load()` now keeps a change it has already loaded, and the harness doesn't load.
 
 ### Next
 
-- Fix the spec-stage behaviour clinic showed, in the planner's drafting skill: record every
-  condition attached to an answer, check a recommendation's "you said" against the answers, and
-  ask before adding business rules. Then rerun the interview harness.
-- Fix the resolver in local-runner mode.
+- Done (4 Dec): the drafting skill says conditions attached to answers are facts, and that a
+  "You said" must point to its source. The planner's prompt says what the change does to people
+  is the person's to decide, even in the spec, and that every earlier condition reaches the spec.
+  The 1 Dec interview harness only covered the intent stage and is no longer around, so the
+  rerun is the test.
 - Rerun all five sessions on that code (about $300–500 and 3 hours, in parallel).
