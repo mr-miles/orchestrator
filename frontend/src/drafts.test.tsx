@@ -44,6 +44,7 @@ async function connect(snapshot: Record<string, unknown> = {}) {
 const noHighlights = (doc: string) => ({ doc, seen_rev: 3, rev: 3, sections: [], removed: [] })
 const HISTORY_ROUTES = {
   [`${BASE}/docs/intent/highlights`]: noHighlights('intent'),
+  [`${BASE}/docs/intent/backlinks`]: { backlinks: {} },
   [`${BASE}/seen`]: { bookmarks: { intent: 3 }, unread: [] },
   [`${BASE}/history/groups`]: { groups: [], more: false, next_before_rev: null },
 }
@@ -234,6 +235,7 @@ describe('the linked chain', () => {
       [`${BASE}/docs/intent`]: intentDoc(),
       [`${BASE}/stages/requirements/check`]: { complete: true, valid: true, issues: [] },
       [`${BASE}/docs/requirements/highlights`]: noHighlights('requirements'),
+      [`${BASE}/docs/requirements/backlinks`]: { backlinks: {} },
       ...HISTORY_ROUTES,
     })
     renderApp()
