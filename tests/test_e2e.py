@@ -200,17 +200,25 @@ async def _finalised(ce, ctl, port: int, stage: str, ticket: str, role: str, dra
     await _wait(ce, lambda: ce.st.tickets[ticket].status == "drafting", f"the {stage} stage")
     d, iv, agent = ctl.drafts, ctl.interview, Actor.agent(role, ticket)
     draft(d, agent)
-    for f in ctl.feedback.list(ce.cid, stage):
-        ctl.feedback.addressed(agent, ce.cid, f["path"], [p["id"] for p in f["points"]], "Revised.")
-    if "playback_missing" in [i["code"] for i in d.stage_check(ce.cid, stage)["issues"]]:
-        [q] = iv.ask(agent, ce.cid, [{"title": f"Is this the {stage}?", "body": "…",
-                                      "kind": "confirm",
-                                      "raised_by": {"kind": role, "ref": "playback"}}])["ids"]
-        iv.answer(Actor.user("miles"), ce.cid, q, {"value": "yes"}, iv.questions(ce.cid)[q]["hash"])
-    async with httpx.AsyncClient() as c:
-        r = await c.post(f"http://127.0.0.1:{port}/api/changes/{ce.cid}/drafts/stages/{stage}/finalise",
-                         json={"approver": "miles"})
-        assert r.status_code == 200, r.text
+    # feedback (a critique's) can land just after the ticket is back in drafting: deal with
+    # whatever is open, and again if Finalise names more
+    for _ in range(20):
+        for f in ctl.feedback.list(ce.cid, stage):
+            ctl.feedback.addressed(agent, ce.cid, f["path"], [p["id"] for p in f["points"]],
+                                   "Revised.")
+        if "playback_missing" in [i["code"] for i in d.stage_check(ce.cid, stage)["issues"]]:
+            [q] = iv.ask(agent, ce.cid, [{"title": f"Is this the {stage}?", "body": "…",
+                                          "kind": "confirm",
+                                          "raised_by": {"kind": role, "ref": "playback"}}])["ids"]
+            iv.answer(Actor.user("miles"), ce.cid, q, {"value": "yes"},
+                      iv.questions(ce.cid)[q]["hash"])
+        async with httpx.AsyncClient() as c:
+            r = await c.post(f"http://127.0.0.1:{port}/api/changes/{ce.cid}/drafts/stages/{stage}/finalise",
+                             json={"approver": "miles"})
+        if r.status_code == 200 or "feedback_open" not in r.text:
+            break
+        await asyncio.sleep(0.25)
+    assert r.status_code == 200, r.text
 
 
 def _requirements(ce):
