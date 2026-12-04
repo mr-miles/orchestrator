@@ -89,8 +89,16 @@ scenario, e2e and acceptance). Where the build had to differ from this spec, it 
 | B-25 | 10 § Published activity | In `activity.md` an agent turn is one line of phrases, the person's changes one line each; of the stage's own events only Finalise is listed; the "sent back" reason comes from the stage record's `reason` | close to the example; per-section collapsing is for turns |
 | B-26 | 09 | "Used by" backlinks (deferred by B-18) are built: an intent item lists the requirements citing it, a requirement links its delta spec; acceptance criteria appear wherever a schema field references scenarios with `item_ref` | computed from `item_ref` fields, so every schema gets them |
 
-Not built yet: M7 (scripted agent sessions). The interview harness has
-not been re-run against the round-2 skill or this review's additions.
+M7 (scripted agent sessions) is built and has run (15 § Results). It is **not accepted**: two
+of five sessions completed, and clinic scored 3 on `no_assumptions` and `facts_kept`. The six bugs
+it found are fixed. The Q63 outcome waits on the owner's call about one escaping case. The
+interview harness has not been re-run against the round-2 skill or this review's additions.
+
+| # | Where | What the build does | Why |
+|---|-------|---------------------|-----|
+| B-27 | 05 § Feedback | Feedback points escape tag-like text (`\<x>`) and image syntax outside code spans | a critic's finding naming `<shift_id>` was refused as HTML and lost (M7) |
+| B-28 | 07, 06 | The drafted `tickets` document is checked against each ticket's role work schema (G-P1) on write and at Finalise | otherwise G-P1 refuses it only after the stage froze (M7) |
+| B-29 | 11 | Finalise answers `stage_readonly` when the stage's ticket isn't drafting | it answered 500 (M7) |
 
 ## Confirm while building
 
