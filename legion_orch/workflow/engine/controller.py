@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import threading
 from datetime import UTC, datetime
+from typing import Any
 
 from ...bus import Bus, DocWritten, Pushed
 from ...config import Config
@@ -98,6 +99,7 @@ class Controller:
         # earlier stages' documents resolve against the change's signed versions (04)
         self.drafts.signed = lambda cid: (self.changes[cid].signed_resolver()
                                           if cid in self.changes else None)
+        self.drafts.json_extra = self._draft_json_problems
         # the Interview, once its schema ships (M4 adds it to assets/schemas)
         self.interview = Interview(self.drafts) if "interview" in assets.schemas.schemas else None
         self.feedback = Feedback(self.drafts) if self.interview is not None else None
@@ -142,6 +144,24 @@ class Controller:
         stage = content.split("## Stage\n\n", 1)[1].split("\n", 1)[0]
         ce = self.changes[cid]
         self.spawn(ce.reopen_stage(stage, f"feedback: {path}"))
+
+    def _draft_json_problems(self, doc: str, data: Any) -> list[str]:
+        """A drafted plan's tickets: each one's work fits its role, as the planner's publish
+        guard (G-P1) checks – refused while drafting, not after Finalise (M7: invoice, returns)."""
+        if doc != "tickets":
+            return []
+        from ..tickets import Ticket
+        from ..tickets.plan_doc import parse_plan
+        try:
+            plan, _ = parse_plan(data)
+        except Exception:   # noqa: BLE001 – the schema already passed; the guard reports the rest
+            return []
+        work = self.assets.work_problems
+        v = [x for a in plan.add for x in work(a.ticket)]
+        scaffold = plan.update.get("scaffold", {}).get("work")
+        if scaffold is not None:
+            v += work(Ticket(id="scaffold", type="agent:scaffolder", work=scaffold))
+        return v
 
     def _doc_written(self, meta) -> None:
         """A change's document has a new version: tell the change (its projections)."""

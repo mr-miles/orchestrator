@@ -494,3 +494,15 @@ async def test_nothing_to_do_is_not_retried_and_disabled_turns_drop_events(iv):
     t.event(C, "intent", "comment", "c-2")
     await asyncio.sleep(0)
     assert len(ctl.calls) == 1
+
+
+def test_a_finding_that_names_a_tag_or_an_image_stays_text():
+    """M7 (rota): the critic wrote ``<shift_id>``; G-W3 refused the feedback document as HTML,
+    the planner never heard the critique and re-finalised the same spec."""
+    from legion_orch.drafting.feedback import render_feedback_md
+    md = render_feedback_md("spec", "critic", [
+        {"text": "Route /shifts/<shift_id>/cancel closes every reminder; see ![x](y)."},
+        {"text": "Keep `<shift_id>` and ``a ` <b>`` in code; 1 < 2 is fine."}])
+    assert REG.get("feedback").rules.validate(md) == []
+    assert "/shifts/\\<shift_id>/cancel" in md and "\\![x](y)" in md
+    assert "`<shift_id>`" in md and "``a ` <b>``" in md and "1 < 2" in md

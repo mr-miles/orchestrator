@@ -11,6 +11,7 @@ import re
 import pytest
 from engine_harness import REPO, TASKS, Flow, scenario, signals
 
+from legion_orch.drafting import DraftError
 from legion_orch.workflow.engine import WorkflowError
 from legion_orch.workflow.model import (
     R_ACTIVE,
@@ -225,6 +226,9 @@ async def test_an_invalid_plan_is_refused_at_its_report(f: Flow):
     await f.intake()
     await f.signoff("H-1")
     bad = [dict(TASKS[0], files_modified=["../etc/passwd"])]
+    with pytest.raises(DraftError, match="files_modified"):     # refused while drafting
+        await f.plan(tasks=bad)
+    f.ctl.drafts.json_extra = None                             # and by its report's guard
     out = await f.plan(tasks=bad)
     assert not out.accepted and out.violations
     assert f.status("design") == "working"

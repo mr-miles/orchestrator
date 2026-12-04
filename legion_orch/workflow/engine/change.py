@@ -420,11 +420,20 @@ class ChangeEngine(ChangeCore):
     async def finalise_stage(self, stage: str) -> ActionResult:
         """The user finalised a drafting stage: it freezes, and its ticket's publish run starts
         (03 § 2, 06 § Publishing)."""
+        from ...drafting import DraftError
+        from ..tickets import Status
         link = self.svc.drafting
         if link is None:
             raise WorkflowError("drafting isn't set up")
         async with self.lock:
             tid = link.finalisable(self.cid, stage)
+            t = self.tickets.t.get(tid)
+            if t is None or t.status != Status.DRAFTING:
+                # the drafts say drafting but the ticket is elsewhere (e.g. its publish run
+                # reported BLOCKED and waits on a human): nothing to release (M7, invoice)
+                link.unfreeze(self.cid, stage)
+                raise DraftError("stage_readonly", f"The {stage} stage can't be finalised: its "
+                                 f"ticket is {t.status if t else 'gone'}.")
             self.save()
         try:
             role = self.tickets.t[tid].type.split(":", 1)[1]
